@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { createCategory, deleteCategory } from "../actions/category";
 import { createCapitalPool, deleteCapitalPool } from "../actions/pool";
 import { createUser, updateUser, deleteUser, toggleUserPool } from "../actions/user";
-import { adminUpdateUserProfile, getMyProfile } from "../actions/payroll";
+import { adminUpdateUserProfile, getMyProfile } from "../actions/profile";
 import { createTranslator, formatCurrency, type Locale } from "@/lib/i18n";
 import { updateAISettings, updatePluginFlags, type AISettings } from "../actions/settings";
 import type { PluginFlags } from "@/lib/plugins";
@@ -13,7 +13,6 @@ import {
   bulkDeleteAttachments,
   type AttachmentSourceFilter,
 } from "../actions/attachment";
-import type { UserProfileSnapshotInput } from "@/lib/payroll/calc";
 import { openAttachment } from "@/lib/image";
 import {
   listWhatsAppBindings,
@@ -1388,7 +1387,6 @@ function PluginsTab({ initialFlags, locale }: { initialFlags: PluginFlags; local
   const rows: Array<{ key: keyof PluginFlags; label: string }> = [
     { key: 'matters', label: t('pluginMatters') },
     { key: 'contracts', label: t('pluginContracts') },
-    { key: 'payroll', label: t('pluginPayroll') },
     { key: 'recurring', label: t('pluginRecurring') },
   ];
 

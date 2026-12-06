@@ -133,7 +133,6 @@ export async function updatePluginFlags(input: PluginFlags) {
     revalidatePath('/admin')
     revalidatePath('/activities')
     revalidatePath('/contracts')
-    revalidatePath('/admin/payroll')
     revalidatePath('/recurring')
     return { success: true }
   } catch (error: any) {
