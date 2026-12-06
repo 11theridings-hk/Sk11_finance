@@ -4,8 +4,8 @@ import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
 import { getCurrentLocale } from '@/lib/locale'
 import { createTranslator } from '@/lib/i18n'
-import { isEntityNodeRole, type CategoryNodeRole } from '@/lib/categoryNodeRole'
-import { getCategorySubtreeIds } from '@/lib/categorySubtree'
+import { getMergedCategorySubtreeIds } from '@/lib/categorySubtree'
+import { getEntityMergeGroup } from './category'
 import {
   canDeleteEntityContacts,
   canViewEntityContacts,
@@ -70,17 +70,6 @@ function normalizeEmail(value: string | null | undefined) {
   return email
 }
 
-async function assertEntityCategory(categoryId: string, t: ReturnType<typeof createTranslator>) {
-  const category = await prisma.category.findUnique({
-    where: { id: categoryId },
-    select: { id: true, nodeRole: true },
-  })
-  if (!category || !isEntityNodeRole(category.nodeRole as CategoryNodeRole)) {
-    throw new Error(t('contactCategoryInvalid'))
-  }
-  return category
-}
-
 export async function listContactsForEntity(
   categoryId: string,
   options?: { roleKind?: string | null; limit?: number },
@@ -88,15 +77,10 @@ export async function listContactsForEntity(
   const session = await getSession()
   if (!session || !canViewEntityContacts(session)) return []
 
-  const category = await prisma.category.findUnique({
-    where: { id: categoryId },
-    select: { id: true, nodeRole: true },
-  })
-  if (!category || !isEntityNodeRole(category.nodeRole as CategoryNodeRole)) {
-    return []
-  }
+  const mergeGroup = await getEntityMergeGroup(categoryId)
+  if (!mergeGroup) return []
 
-  const subtreeIds = await getCategorySubtreeIds(categoryId)
+  const subtreeIds = await getMergedCategorySubtreeIds(mergeGroup.mergedIds)
   const requestedKind =
     options?.roleKind && isContactRoleKind(options.roleKind) ? options.roleKind : undefined
   const limit = Math.min(Math.max(options?.limit ?? 100, 1), 200)
@@ -139,7 +123,11 @@ export async function createContact(data: {
       throw new Error(t('unauthorized'))
     }
 
-    await assertEntityCategory(data.categoryId, t)
+    const mergeGroup = await getEntityMergeGroup(data.categoryId)
+    if (!mergeGroup) {
+      throw new Error(t('contactCategoryInvalid'))
+    }
+    const categoryId = mergeGroup.canonicalId
 
     const name = data.name?.trim().slice(0, MAX_NAME_LEN) || ''
     if (!name) {
@@ -172,7 +160,7 @@ export async function createContact(data: {
         phone: trimOrNull(data.phone, MAX_PHONE_LEN),
         email,
         note: trimOrNull(data.note, MAX_NOTE_LEN),
-        categoryId: data.categoryId,
+        categoryId,
         contractId: data.contractId || null,
         creatorId: session.userId,
       },
@@ -182,7 +170,9 @@ export async function createContact(data: {
       },
     })
 
-    revalidatePath(`/entities/${data.categoryId}`)
+    for (const id of mergeGroup.mergedIds) {
+      revalidatePath(`/entities/${id}`)
+    }
     revalidatePath('/entities')
 
     return { success: true as const, contact: mapContact(created) }

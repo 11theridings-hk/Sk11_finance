@@ -5,8 +5,8 @@ import prisma from '@/lib/prisma'
 import { getCurrentLocale } from '@/lib/locale'
 import { createTranslator } from '@/lib/i18n'
 import { isAllowedStoredFileUrl } from '@/lib/image'
-import { isEntityNodeRole, type CategoryNodeRole } from '@/lib/categoryNodeRole'
-import { getCategorySubtreeIds } from '@/lib/categorySubtree'
+import { getMergedCategorySubtreeIds } from '@/lib/categorySubtree'
+import { getEntityMergeGroup } from './category'
 import {
   MEMBER_VISIBLE_DOCUMENT_KINDS,
   canDeleteEntityDocuments,
@@ -60,15 +60,10 @@ export async function listDocumentsForEntity(
   const session = await getSession()
   if (!session || !canViewEntityDocuments(session)) return []
 
-  const category = await prisma.category.findUnique({
-    where: { id: categoryId },
-    select: { id: true, nodeRole: true },
-  })
-  if (!category || !isEntityNodeRole(category.nodeRole as CategoryNodeRole)) {
-    return []
-  }
+  const mergeGroup = await getEntityMergeGroup(categoryId)
+  if (!mergeGroup) return []
 
-  const subtreeIds = await getCategorySubtreeIds(categoryId)
+  const subtreeIds = await getMergedCategorySubtreeIds(mergeGroup.mergedIds)
   const requestedKind =
     options?.docKind && isDocumentKind(options.docKind) ? options.docKind : undefined
 
@@ -131,13 +126,11 @@ export async function createDocument(data: {
       throw new Error(t('documentFileInvalid'))
     }
 
-    const category = await prisma.category.findUnique({
-      where: { id: data.categoryId },
-      select: { id: true, nodeRole: true },
-    })
-    if (!category || !isEntityNodeRole(category.nodeRole as CategoryNodeRole)) {
+    const mergeGroup = await getEntityMergeGroup(data.categoryId)
+    if (!mergeGroup) {
       throw new Error(t('documentCategoryInvalid'))
     }
+    const categoryId = mergeGroup.canonicalId
 
     const docKind = data.docKind && isDocumentKind(data.docKind) ? data.docKind : 'OTHER'
     const title = data.title?.trim() || null
@@ -161,7 +154,7 @@ export async function createDocument(data: {
       data: {
         title,
         docKind,
-        categoryId: data.categoryId,
+        categoryId,
         fileUrl: data.file.url,
         size: Math.round(data.file.size),
         note,
@@ -175,7 +168,9 @@ export async function createDocument(data: {
       },
     })
 
-    revalidatePath(`/entities/${data.categoryId}`)
+    for (const id of mergeGroup.mergedIds) {
+      revalidatePath(`/entities/${id}`)
+    }
     revalidatePath('/entities')
 
     return { success: true as const, document: mapDocument(created) }

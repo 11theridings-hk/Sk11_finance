@@ -4,7 +4,11 @@ import prisma from '@/lib/prisma'
 import { getSession } from './auth'
 import { hasPublicLedgerAccess } from '@/lib/access'
 import { isEntityNodeRole, type CategoryNodeRole } from '@/lib/categoryNodeRole'
-import { categorySubtreeWhere, getCategorySubtreeIds } from '@/lib/categorySubtree'
+import {
+  categorySubtreeWhere,
+  getMergedCategorySubtreeIds,
+} from '@/lib/categorySubtree'
+import { getEntityMergeGroup } from './category'
 import {
   MEMBER_VISIBLE_DOCUMENT_KINDS,
   canDeleteEntityDocuments,
@@ -77,6 +81,7 @@ export type { EntityHubDocumentItem, DocumentKindValue, EntityHubContactItem, Co
 
 export type EntityHubAggregates = {
   rootCategoryId: string
+  mergedCategoryIds: string[]
   subtreeCount: number
   records: EntityHubRecordItem[]
   contracts: EntityHubContractItem[]
@@ -108,7 +113,10 @@ export async function getEntityHubAggregates(
     return null
   }
 
-  const subtreeIds = await getCategorySubtreeIds(categoryId)
+  const mergeGroup = await getEntityMergeGroup(categoryId)
+  if (!mergeGroup) return null
+  const { canonicalId, mergedIds: mergedCategoryIds } = mergeGroup
+  const subtreeIds = await getMergedCategorySubtreeIds(mergedCategoryIds)
   const taggedInSubtree = categorySubtreeWhere(subtreeIds)
 
   const canViewRecords = hasPublicLedgerAccess(session)
@@ -122,7 +130,8 @@ export async function getEntityHubAggregates(
   const canDeleteContacts = canDeleteEntityContacts(session)
 
   const empty: EntityHubAggregates = {
-    rootCategoryId: categoryId,
+    rootCategoryId: canonicalId,
+    mergedCategoryIds,
     subtreeCount: subtreeIds.length,
     records: [],
     contracts: [],
