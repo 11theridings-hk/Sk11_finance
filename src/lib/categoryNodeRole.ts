@@ -1,5 +1,6 @@
 export const CATEGORY_NODE_ROLES = [
   'COMPANY',
+  'PERSON',
   'PROPERTY',
   'VEHICLE',
   'YACHT',
@@ -11,12 +12,19 @@ export type CategoryNodeRole = (typeof CATEGORY_NODE_ROLES)[number]
 /** Roles that appear in Entity Hub (not ledger/subject nodes). */
 export const ENTITY_NODE_ROLES = [
   'COMPANY',
+  'PERSON',
   'PROPERTY',
   'VEHICLE',
   'YACHT',
 ] as const satisfies readonly CategoryNodeRole[]
 
-/** Asset-like roles that may sit under a COMPANY parent. */
+/** Owner-like roles that may parent asset nodes. */
+export const OWNER_NODE_ROLES = [
+  'COMPANY',
+  'PERSON',
+] as const satisfies readonly CategoryNodeRole[]
+
+/** Asset-like roles that may sit under a COMPANY or PERSON parent. */
 export const ASSET_NODE_ROLES = [
   'PROPERTY',
   'VEHICLE',
@@ -33,6 +41,10 @@ export function normalizeCategoryNodeRole(value?: string | null): CategoryNodeRo
 
 export function isEntityNodeRole(role: CategoryNodeRole) {
   return (ENTITY_NODE_ROLES as readonly string[]).includes(role)
+}
+
+export function isOwnerNodeRole(role: CategoryNodeRole) {
+  return (OWNER_NODE_ROLES as readonly string[]).includes(role)
 }
 
 export function isAssetNodeRole(role: CategoryNodeRole) {

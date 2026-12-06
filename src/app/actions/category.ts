@@ -9,6 +9,7 @@ import {
   ENTITY_NODE_ROLES,
   isAssetNodeRole,
   isEntityNodeRole,
+  isOwnerNodeRole,
   normalizeCategoryNodeRole,
   type CategoryNodeRole,
 } from '@/lib/categoryNodeRole'
@@ -56,7 +57,7 @@ async function validateNodeRolePlacement(
   if (!parent) {
     return { ok: false as const, error: t('recordNotFound') }
   }
-  if (parent.nodeRole !== 'COMPANY') {
+  if (!isOwnerNodeRole(parent.nodeRole as CategoryNodeRole)) {
     return { ok: false as const, error: t('assetMustUnderCompany') }
   }
   return { ok: true as const }
@@ -93,7 +94,7 @@ export async function getFlatCategories() {
   })
 }
 
-/** 實體一覽：COMPANY／PROPERTY／VEHICLE／YACHT */
+/** 實體一覽：COMPANY／PERSON／PROPERTY／VEHICLE／YACHT */
 export async function getEntityCategories() {
   const entities = await prisma.category.findMany({
     where: {

@@ -51,6 +51,7 @@ model User {
 
 enum CategoryNodeRole {
   COMPANY
+  PERSON
   PROPERTY
   VEHICLE
   YACHT
@@ -61,7 +62,7 @@ model Category {
   id        String           @id @default(uuid())
   name      String // 分类名称
   type      String           @default("EXPENSE") // "INCOME" 或 "EXPENSE"
-  nodeRole  CategoryNodeRole @default(LEDGER) // Hub 實體：公司／物業／車輛／遊艇／科目
+  nodeRole  CategoryNodeRole @default(LEDGER) // Hub 實體：公司／個人／物業／車輛／遊艇／科目
   parentId  String? // 父分类ID
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
