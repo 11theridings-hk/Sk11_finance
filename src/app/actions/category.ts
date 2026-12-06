@@ -5,6 +5,13 @@ import { revalidatePath } from 'next/cache'
 import { getSession } from './auth'
 import { getCurrentLocale } from '@/lib/locale'
 import { createTranslator } from '@/lib/i18n'
+import {
+  ENTITY_NODE_ROLES,
+  isAssetNodeRole,
+  isEntityNodeRole,
+  normalizeCategoryNodeRole,
+  type CategoryNodeRole,
+} from '@/lib/categoryNodeRole'
 
 async function checkAdmin() {
   const session = await getSession()
@@ -33,6 +40,37 @@ async function getCategoryDepth(categoryId: string) {
   return depth
 }
 
+async function validateNodeRolePlacement(
+  nodeRole: CategoryNodeRole,
+  parentId: string | null | undefined,
+  t: ReturnType<typeof createTranslator>,
+) {
+  if (!isAssetNodeRole(nodeRole) || !parentId) {
+    return { ok: true as const }
+  }
+
+  const parent = await prisma.category.findUnique({
+    where: { id: parentId },
+    select: { id: true, nodeRole: true, name: true },
+  })
+  if (!parent) {
+    return { ok: false as const, error: t('recordNotFound') }
+  }
+  if (parent.nodeRole !== 'COMPANY') {
+    return { ok: false as const, error: t('assetMustUnderCompany') }
+  }
+  return { ok: true as const }
+}
+
+function revalidateCategoryPaths() {
+  revalidatePath('/admin')
+  revalidatePath('/')
+  revalidatePath('/contracts')
+  revalidatePath('/activities')
+  revalidatePath('/report')
+  revalidatePath('/entities')
+}
+
 // 获取所有分类（包含最多三级结构）
 export async function getCategories() {
   return await prisma.category.findMany({
@@ -55,6 +93,87 @@ export async function getFlatCategories() {
   })
 }
 
+/** 實體一覽：COMPANY／PROPERTY／VEHICLE／YACHT */
+export async function getEntityCategories() {
+  const entities = await prisma.category.findMany({
+    where: {
+      nodeRole: { in: [...ENTITY_NODE_ROLES] },
+    },
+    include: {
+      parent: {
+        select: { id: true, name: true, nodeRole: true, parentId: true },
+      },
+    },
+    orderBy: [{ nodeRole: 'asc' }, { createdAt: 'asc' }],
+  })
+
+  return entities.map((entity) => {
+    const pathParts: string[] = []
+    if (entity.parent?.name) {
+      pathParts.push(entity.parent.name)
+    }
+    pathParts.push(entity.name)
+    return {
+      id: entity.id,
+      name: entity.name,
+      nodeRole: entity.nodeRole as CategoryNodeRole,
+      parentId: entity.parentId,
+      pathLabel: pathParts.join(' › '),
+      parent: entity.parent
+        ? {
+            id: entity.parent.id,
+            name: entity.parent.name,
+            nodeRole: entity.parent.nodeRole as CategoryNodeRole,
+          }
+        : null,
+    }
+  })
+}
+
+export async function getEntityCategoryById(categoryId: string) {
+  const category = await prisma.category.findUnique({
+    where: { id: categoryId },
+    include: {
+      parent: {
+        select: { id: true, name: true, nodeRole: true },
+      },
+      children: {
+        where: { nodeRole: { in: [...ENTITY_NODE_ROLES] } },
+        select: { id: true, name: true, nodeRole: true },
+        orderBy: { createdAt: 'asc' },
+      },
+    },
+  })
+
+  if (!category || !isEntityNodeRole(category.nodeRole as CategoryNodeRole)) {
+    return null
+  }
+
+  const pathParts: string[] = []
+  if (category.parent?.name) pathParts.push(category.parent.name)
+  pathParts.push(category.name)
+
+  return {
+    id: category.id,
+    name: category.name,
+    nodeRole: category.nodeRole as CategoryNodeRole,
+    parentId: category.parentId,
+    pathLabel: pathParts.join(' › '),
+    parent: category.parent
+      ? {
+          id: category.parent.id,
+          name: category.parent.name,
+          nodeRole: category.parent.nodeRole as CategoryNodeRole,
+        }
+      : null,
+    childEntities: category.children.map((child) => ({
+      id: child.id,
+      name: child.name,
+      nodeRole: child.nodeRole as CategoryNodeRole,
+    })),
+  }
+}
+
 // 确保存在“未分类”
 async function ensureUncategorized(type: 'INCOME' | 'EXPENSE' = 'EXPENSE') {
   let uncategorized = await prisma.category.findFirst({
@@ -62,18 +181,25 @@ async function ensureUncategorized(type: 'INCOME' | 'EXPENSE' = 'EXPENSE') {
   })
   if (!uncategorized) {
     uncategorized = await prisma.category.create({
-      data: { name: '未分类', type }
+      data: { name: '未分类', type, nodeRole: 'LEDGER' }
     })
   }
   return uncategorized
 }
 
 // 创建分类
-export async function createCategory(name: string, parentId?: string, type: 'INCOME' | 'EXPENSE' = 'EXPENSE') {
+export async function createCategory(
+  name: string,
+  parentId?: string,
+  type: 'INCOME' | 'EXPENSE' = 'EXPENSE',
+  nodeRoleInput?: string,
+) {
   try {
     const locale = await getCurrentLocale()
     const t = createTranslator(locale)
     await checkAdmin()
+
+    const nodeRole = normalizeCategoryNodeRole(nodeRoleInput)
     
     let finalType = type
     if (parentId) {
@@ -88,14 +214,23 @@ export async function createCategory(name: string, parentId?: string, type: 'INC
       }
     }
 
+    const placement = await validateNodeRolePlacement(nodeRole, parentId || null, t)
+    if (!placement.ok) {
+      return { success: false, error: placement.error }
+    }
+
     const category = await prisma.category.create({
-      data: { name, parentId: parentId || null, type: finalType }
+      data: {
+        name,
+        parentId: parentId || null,
+        type: finalType,
+        nodeRole,
+      }
     })
-    revalidatePath('/admin')
-    revalidatePath('/')
-    revalidatePath('/contracts')
-    revalidatePath('/activities')
-    revalidatePath('/report')
+    revalidateCategoryPaths()
+    if (isEntityNodeRole(nodeRole)) {
+      revalidatePath(`/entities/${category.id}`)
+    }
     return { success: true, category }
   } catch (error: any) {
     return { success: false, error: error.message }
@@ -103,21 +238,47 @@ export async function createCategory(name: string, parentId?: string, type: 'INC
 }
 
 // 修改分类
-export async function updateCategory(id: string, name: string, type?: 'INCOME' | 'EXPENSE') {
+export async function updateCategory(
+  id: string,
+  name: string,
+  type?: 'INCOME' | 'EXPENSE',
+  nodeRoleInput?: string,
+) {
   try {
+    const locale = await getCurrentLocale()
+    const t = createTranslator(locale)
     await checkAdmin()
-    const data: any = { name }
+
+    const existing = await prisma.category.findUnique({
+      where: { id },
+      select: { id: true, parentId: true, nodeRole: true },
+    })
+    if (!existing) {
+      return { success: false, error: t('recordNotFound') }
+    }
+
+    const data: {
+      name: string
+      type?: string
+      nodeRole?: CategoryNodeRole
+    } = { name }
     if (type) data.type = type
+
+    if (nodeRoleInput !== undefined) {
+      const nodeRole = normalizeCategoryNodeRole(nodeRoleInput)
+      const placement = await validateNodeRolePlacement(nodeRole, existing.parentId, t)
+      if (!placement.ok) {
+        return { success: false, error: placement.error }
+      }
+      data.nodeRole = nodeRole
+    }
     
     const category = await prisma.category.update({
       where: { id },
       data
     })
-    revalidatePath('/admin')
-    revalidatePath('/')
-    revalidatePath('/contracts')
-    revalidatePath('/activities')
-    revalidatePath('/report')
+    revalidateCategoryPaths()
+    revalidatePath(`/entities/${id}`)
     return { success: true, category }
   } catch (error: any) {
     return { success: false, error: error.message }
@@ -182,11 +343,7 @@ export async function deleteCategory(id: string) {
       })
     ])
 
-    revalidatePath('/admin')
-    revalidatePath('/')
-    revalidatePath('/contracts')
-    revalidatePath('/activities')
-    revalidatePath('/report')
+    revalidateCategoryPaths()
     return { success: true }
   } catch (error: any) {
     return { success: false, error: error.message }

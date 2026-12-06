@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createCategory, deleteCategory } from "../actions/category";
+import { createCategory, deleteCategory, updateCategory } from "../actions/category";
+import type { CategoryNodeRole } from "@/lib/categoryNodeRole";
 import { createCapitalPool, deleteCapitalPool } from "../actions/pool";
 import { createUser, updateUser, deleteUser, toggleUserPool } from "../actions/user";
 import { adminUpdateUserProfile, getMyProfile } from "../actions/profile";
@@ -121,28 +122,94 @@ export default function AdminTabs({ initialCategories, initialAttachments, initi
 }
 
 // ---------------- 分类管理组件 ----------------
+function nodeRoleLabel(t: ReturnType<typeof createTranslator>, role: string) {
+  if (role === 'COMPANY') return t('nodeRoleCompany')
+  if (role === 'PROPERTY') return t('nodeRoleProperty')
+  if (role === 'VEHICLE') return t('nodeRoleVehicle')
+  if (role === 'YACHT') return t('nodeRoleYacht')
+  return t('nodeRoleLedger')
+}
+
+function nodeRoleBadgeClass(role: string) {
+  if (role === 'COMPANY') return 'bg-[#007AFF]/10 text-[#007AFF]'
+  if (role === 'PROPERTY') return 'bg-emerald-500/10 text-emerald-700'
+  if (role === 'VEHICLE') return 'bg-amber-500/10 text-amber-800'
+  if (role === 'YACHT') return 'bg-sky-500/10 text-sky-700'
+  return 'bg-gray-200 text-gray-600'
+}
+
+function NodeRoleOptions({ t }: { t: ReturnType<typeof createTranslator> }) {
+  return (
+    <>
+      <option value="LEDGER">{t('nodeRoleLedger')}</option>
+      <option value="COMPANY">{t('nodeRoleCompany')}</option>
+      <option value="PROPERTY">{t('nodeRoleProperty')}</option>
+      <option value="VEHICLE">{t('nodeRoleVehicle')}</option>
+      <option value="YACHT">{t('nodeRoleYacht')}</option>
+    </>
+  )
+}
+
 function CategoryTab({ categories, locale }: { categories: any[], locale: Locale }) {
   const t = createTranslator(locale);
   const [newCatName, setNewCatName] = useState("");
   const [newCatType, setNewCatType] = useState<"INCOME" | "EXPENSE">("EXPENSE");
+  const [newCatRole, setNewCatRole] = useState<CategoryNodeRole>("LEDGER");
   const [loading, setLoading] = useState(false);
   const [addingSubCatTo, setAddingSubCatTo] = useState<string | null>(null);
   const [newSubCatName, setNewSubCatName] = useState("");
+  const [newSubCatRole, setNewSubCatRole] = useState<CategoryNodeRole>("LEDGER");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editRole, setEditRole] = useState<CategoryNodeRole>("LEDGER");
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleCreateMain = async () => {
     if (!newCatName.trim()) return;
     setLoading(true);
-    await createCategory(newCatName.trim(), undefined, newCatType);
-    setNewCatName("");
+    setFormError(null);
+    const result = await createCategory(newCatName.trim(), undefined, newCatType, newCatRole);
+    if (!result.success) {
+      setFormError(result.error || t('saveFailed'));
+    } else {
+      setNewCatName("");
+      setNewCatRole("LEDGER");
+    }
     setLoading(false);
   };
 
   const handleCreateSub = async (parentId: string) => {
     if (!newSubCatName.trim()) return;
     setLoading(true);
-    await createCategory(newSubCatName.trim(), parentId);
-    setNewSubCatName("");
-    setAddingSubCatTo(null);
+    setFormError(null);
+    const result = await createCategory(newSubCatName.trim(), parentId, 'EXPENSE', newSubCatRole);
+    if (!result.success) {
+      setFormError(result.error || t('saveFailed'));
+    } else {
+      setNewSubCatName("");
+      setNewSubCatRole("LEDGER");
+      setAddingSubCatTo(null);
+    }
+    setLoading(false);
+  };
+
+  const startEdit = (cat: { id: string; name: string; nodeRole?: string }) => {
+    setEditingId(cat.id);
+    setEditName(cat.name);
+    setEditRole((cat.nodeRole as CategoryNodeRole) || 'LEDGER');
+    setFormError(null);
+  };
+
+  const handleSaveEdit = async (id: string, type?: "INCOME" | "EXPENSE") => {
+    if (!editName.trim()) return;
+    setLoading(true);
+    setFormError(null);
+    const result = await updateCategory(id, editName.trim(), type, editRole);
+    if (!result.success) {
+      setFormError(result.error || t('saveFailed'));
+    } else {
+      setEditingId(null);
+    }
     setLoading(false);
   };
 
@@ -154,38 +221,90 @@ function CategoryTab({ categories, locale }: { categories: any[], locale: Locale
 
   const renderCategoryNode = (cat: any, level: number = 0) => (
     <div key={cat.id} className={`${level === 0 ? 'bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden' : ''}`}>
-      <div className={`flex items-center justify-between ${level === 0 ? 'p-4 bg-[#F2F2F7]/50' : 'p-2 hover:bg-gray-50 rounded-lg'} ${level > 0 ? 'ml-4 border-l-2 border-gray-100 pl-4' : ''}`}>
-        <div className="flex items-center gap-2">
-          <span className={`${level === 0 ? 'text-gray-900 font-semibold text-base' : 'text-gray-700 text-sm font-medium'}`}>{cat.name}</span>
-          {level === 0 && cat.name !== "未分类" && (
-            <span className={`px-2 py-0.5 text-[10px] font-bold rounded ${cat.type === 'INCOME' ? 'bg-[#007AFF]/10 text-[#007AFF]' : 'bg-[#FF3B30]/10 text-[#FF3B30]'}`}>
-              {cat.type === 'INCOME' ? t('income') : t('expense')}
-            </span>
-          )}
-        </div>
-        <div className="flex gap-2">
-          {cat.name !== "未分类" && level < 2 && (
-            <button
-              onClick={() => setAddingSubCatTo(cat.id)}
-              className="text-[#007AFF] hover:text-[#0066CC] text-sm font-semibold px-2 py-1"
+      <div className={`flex items-center justify-between gap-2 ${level === 0 ? 'p-4 bg-[#F2F2F7]/50' : 'p-2 hover:bg-gray-50 rounded-lg'} ${level > 0 ? 'ml-4 border-l-2 border-gray-100 pl-4' : ''}`}>
+        {editingId === cat.id ? (
+          <div className="flex flex-1 flex-col sm:flex-row gap-2 min-w-0">
+            <input
+              type="text"
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30 text-sm text-gray-900"
+              autoFocus
+            />
+            <select
+              value={editRole}
+              onChange={(e) => setEditRole(e.target.value as CategoryNodeRole)}
+              className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-900"
+              aria-label={t('nodeRole')}
             >
-              {level === 0 ? t('addSubCategory') : t('addGrandCategory')}
-            </button>
-          )}
-          {cat.name !== "未分类" && (
+              <NodeRoleOptions t={t} />
+            </select>
             <button
-              onClick={() => handleDelete(cat.id)}
-              className="text-[#FF3B30] hover:text-[#CC2E26] text-sm font-semibold px-2 py-1"
+              onClick={() => handleSaveEdit(cat.id, cat.type)}
+              disabled={loading}
+              className="px-3 py-2 bg-[#007AFF] text-white rounded-lg text-sm font-semibold"
             >
-              {t('delete')}
+              {t('save')}
             </button>
-          )}
-        </div>
+            <button
+              onClick={() => setEditingId(null)}
+              className="px-3 py-2 bg-gray-200 text-gray-700 rounded-lg text-sm font-semibold"
+            >
+              {t('cancel')}
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <span className={`${level === 0 ? 'text-gray-900 font-semibold text-base' : 'text-gray-700 text-sm font-medium'}`}>{cat.name}</span>
+              {level === 0 && cat.name !== "未分类" && (
+                <span className={`px-2 py-0.5 text-[10px] font-bold rounded ${cat.type === 'INCOME' ? 'bg-[#007AFF]/10 text-[#007AFF]' : 'bg-[#FF3B30]/10 text-[#FF3B30]'}`}>
+                  {cat.type === 'INCOME' ? t('income') : t('expense')}
+                </span>
+              )}
+              {cat.name !== "未分类" && (
+                <span className={`px-2 py-0.5 text-[10px] font-bold rounded ${nodeRoleBadgeClass(cat.nodeRole || 'LEDGER')}`}>
+                  {nodeRoleLabel(t, cat.nodeRole || 'LEDGER')}
+                </span>
+              )}
+            </div>
+            <div className="flex gap-1 shrink-0">
+              {cat.name !== "未分类" && (
+                <button
+                  onClick={() => startEdit(cat)}
+                  className="text-gray-600 hover:text-gray-900 text-sm font-semibold px-2 py-1"
+                >
+                  {t('modify')}
+                </button>
+              )}
+              {cat.name !== "未分类" && level < 2 && (
+                <button
+                  onClick={() => {
+                    setAddingSubCatTo(cat.id);
+                    setNewSubCatRole(cat.nodeRole === 'COMPANY' ? 'PROPERTY' : 'LEDGER');
+                    setFormError(null);
+                  }}
+                  className="text-[#007AFF] hover:text-[#0066CC] text-sm font-semibold px-2 py-1"
+                >
+                  {level === 0 ? t('addSubCategory') : t('addGrandCategory')}
+                </button>
+              )}
+              {cat.name !== "未分类" && (
+                <button
+                  onClick={() => handleDelete(cat.id)}
+                  className="text-[#FF3B30] hover:text-[#CC2E26] text-sm font-semibold px-2 py-1"
+                >
+                  {t('delete')}
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </div>
 
       <div className={`${level === 0 ? 'p-3 bg-white space-y-2' : 'space-y-2'}`}>
         {addingSubCatTo === cat.id && (
-          <div className="flex gap-2 mb-3 ml-4 border-l-2 border-[#007AFF]/30 pl-4">
+          <div className="flex flex-col sm:flex-row gap-2 mb-3 ml-4 border-l-2 border-[#007AFF]/30 pl-4">
             <input
               type="text"
               value={newSubCatName}
@@ -194,6 +313,14 @@ function CategoryTab({ categories, locale }: { categories: any[], locale: Locale
               className="flex-1 px-3 py-2 bg-[#F2F2F7] border-transparent rounded-lg focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30 focus:border-[#007AFF] text-sm text-gray-900"
               autoFocus
             />
+            <select
+              value={newSubCatRole}
+              onChange={(e) => setNewSubCatRole(e.target.value as CategoryNodeRole)}
+              className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-900"
+              aria-label={t('nodeRole')}
+            >
+              <NodeRoleOptions t={t} />
+            </select>
             <button
               onClick={() => handleCreateSub(cat.id)}
               disabled={loading}
@@ -223,7 +350,14 @@ function CategoryTab({ categories, locale }: { categories: any[], locale: Locale
 
   return (
     <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-6">
-      <h2 className="text-lg font-semibold text-gray-800 mb-6">{t('categoryManagement')}</h2>
+      <h2 className="text-lg font-semibold text-gray-800 mb-2">{t('categoryManagement')}</h2>
+      <p className="text-sm text-gray-500 mb-6">{t('nodeRoleHint')}</p>
+
+      {formError && (
+        <div className="mb-4 rounded-xl bg-[#FF3B30]/10 px-4 py-3 text-sm font-medium text-[#FF3B30]">
+          {formError}
+        </div>
+      )}
       
       {/* 添加新主分类 */}
       <div className="flex flex-col sm:flex-row gap-3 mb-8 bg-[#F2F2F7] p-4 rounded-2xl">
@@ -241,6 +375,14 @@ function CategoryTab({ categories, locale }: { categories: any[], locale: Locale
         >
           <option value="EXPENSE">{t('expenseCategory')}</option>
           <option value="INCOME">{t('incomeCategory')}</option>
+        </select>
+        <select
+          value={newCatRole}
+          onChange={(e) => setNewCatRole(e.target.value as CategoryNodeRole)}
+          className="px-4 py-3 bg-white border-transparent rounded-xl focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30 focus:border-[#007AFF] text-sm text-gray-900"
+          aria-label={t('nodeRole')}
+        >
+          <NodeRoleOptions t={t} />
         </select>
         <button
           onClick={handleCreateMain}
