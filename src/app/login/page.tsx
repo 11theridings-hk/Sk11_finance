@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { login } from "../actions/auth";
 import { LOCALE_COOKIE, createTranslator, normalizeLocale, type Locale } from "@/lib/i18n";
 import { getDefaultHomePath } from "@/lib/access";
@@ -15,7 +14,6 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
 
   useEffect(() => {
     const cookieLocale = normalizeLocale(
@@ -32,18 +30,23 @@ export default function LoginPage() {
     try {
       const res: any = await login(account, password, isAdminTab);
       if (res.success && res.user) {
+        // Hard navigation after Set-Cookie so the next document request
+        // always carries session_token (soft router.push can race and bounce to /login).
+        let target: string;
         if (res.redirectTo) {
-          router.push(res.redirectTo);
+          target = res.redirectTo;
         } else if (isAdminTab || res.user.isAdmin) {
-          router.push("/admin");
+          target = "/admin";
         } else {
-          router.push(getDefaultHomePath({
+          target = getDefaultHomePath({
             userId: res.user.id,
             roleName: res.user.roleName,
             isAdmin: res.user.isAdmin,
             publicLedgerRole: res.user.publicLedgerRole,
-          }));
+          });
         }
+        window.location.assign(target);
+        return;
       } else {
         setError(res.error || t('loginFailed'));
       }

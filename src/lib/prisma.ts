@@ -12,6 +12,8 @@ const globalForPrisma = globalThis as unknown as {
 
 export const prisma = globalForPrisma.prisma ?? prismaClientSingleton()
 
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma
+// Keep one client across HMR and any accidental module re-evaluation in production
+// (extra PrismaClient instances exhaust DB connections and make login look flaky).
+globalForPrisma.prisma = prisma
 
 export default prisma
