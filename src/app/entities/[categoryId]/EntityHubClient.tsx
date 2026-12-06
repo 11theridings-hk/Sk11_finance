@@ -14,6 +14,15 @@ import {
 import { createDocument, deleteDocument } from '@/app/actions/document'
 import { createContact, deleteContact, updateContact } from '@/app/actions/contact'
 import {
+  createEntityHubActivity,
+  createEntityHubContract,
+  createEntityHubRecord,
+  type EntityHubActivityItem,
+  type EntityHubAggregates,
+  type EntityHubContractItem,
+  type EntityHubRecordItem,
+} from '@/app/actions/entityHub'
+import {
   DOCUMENT_KINDS,
   MEMBER_VISIBLE_DOCUMENT_KINDS,
   type DocumentKindValue,
@@ -24,12 +33,11 @@ import {
   type ContactRoleKindValue,
   type EntityHubContactItem,
 } from '@/lib/entityContact'
-import type {
-  EntityHubActivityItem,
-  EntityHubAggregates,
-  EntityHubContractItem,
-  EntityHubRecordItem,
-} from '@/app/actions/entityHub'
+
+type HubPoolOption = {
+  id: string
+  name: string
+}
 
 type ChildEntity = {
   id: string
@@ -109,10 +117,12 @@ export default function EntityHubClient({
   locale,
   entity,
   aggregates,
+  pools,
 }: {
   locale: Locale
   entity: EntityPayload
   aggregates: EntityHubAggregates
+  pools: HubPoolOption[]
 }) {
   const t = createTranslator(locale)
   const [activeTab, setActiveTab] = useState<HubTab>('accounts')
@@ -361,6 +371,8 @@ export default function EntityHubClient({
             t={t}
             entityId={entity.id}
             canView={aggregates.canViewRecords}
+            canCreate={aggregates.canCreateRecords}
+            pools={pools}
             rows={filteredRecords}
             filteredEmpty={Boolean(normalizedKeyword) && filteredRecords.length === 0}
           />
@@ -369,7 +381,10 @@ export default function EntityHubClient({
           <ContractsPanel
             locale={locale}
             t={t}
+            entityId={entity.id}
             canView={aggregates.canViewContracts}
+            canCreate={aggregates.canCreateContracts}
+            pools={pools}
             rows={filteredContracts}
             filteredEmpty={Boolean(normalizedKeyword) && filteredContracts.length === 0}
           />
@@ -378,7 +393,9 @@ export default function EntityHubClient({
           <MattersPanel
             locale={locale}
             t={t}
+            entityId={entity.id}
             canView={aggregates.canViewActivities}
+            canCreate={aggregates.canCreateActivities}
             rows={filteredActivities}
             filteredEmpty={Boolean(normalizedKeyword) && filteredActivities.length === 0}
           />
@@ -426,11 +443,17 @@ function EmptyState({ message }: { message: string }) {
   )
 }
 
+function todayIsoDate() {
+  return new Date().toISOString().split('T')[0]
+}
+
 function AccountsPanel({
   locale,
   t,
   entityId,
   canView,
+  canCreate,
+  pools,
   rows,
   filteredEmpty,
 }: {
@@ -438,58 +461,212 @@ function AccountsPanel({
   t: ReturnType<typeof createTranslator>
   entityId: string
   canView: boolean
+  canCreate: boolean
+  pools: HubPoolOption[]
   rows: EntityHubRecordItem[]
   filteredEmpty: boolean
 }) {
+  const router = useRouter()
+  const [pending, startTransition] = useTransition()
+  const [type, setType] = useState<'INCOME' | 'EXPENSE'>('EXPENSE')
+  const [date, setDate] = useState(todayIsoDate)
+  const [amount, setAmount] = useState('')
+  const [content, setContent] = useState('')
+  const [note, setNote] = useState('')
+  const [poolId, setPoolId] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+
   if (!canView) return <EmptyState message={t('entityNoPermissionRecords')} />
-  if (rows.length === 0) {
-    return (
-      <EmptyState
-        message={filteredEmpty ? t('entityHubSearchNoResults') : t('entityNoRecords')}
-      />
-    )
+
+  function handleCreate() {
+    if (!canCreate) return
+    const numeric = Number(amount)
+    if (!amount.trim() || !Number.isFinite(numeric) || numeric === 0) {
+      setError(t('fillRequiredFields'))
+      return
+    }
+    if (!poolId) {
+      setError(t('selectPoolRequired'))
+      return
+    }
+
+    setError(null)
+    setMessage(null)
+    startTransition(async () => {
+      const result = await createEntityHubRecord(entityId, {
+        type,
+        date,
+        amount: numeric,
+        content: content.trim() || undefined,
+        note: note.trim() || undefined,
+        poolId,
+      })
+      if (!result.success) {
+        setError(result.error || t('saveFailed'))
+        return
+      }
+      setAmount('')
+      setContent('')
+      setNote('')
+      setMessage(t('entityRecordSaved'))
+      router.refresh()
+    })
   }
 
   return (
-    <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
-      <ul className="divide-y divide-gray-100">
-        {rows.map((row) => (
-          <li key={row.id}>
-            <Link
-              href={`/report?categoryId=${encodeURIComponent(entityId)}&open=${encodeURIComponent(row.id)}`}
-              className="flex flex-col gap-1 px-4 py-3 transition-colors hover:bg-[#F2F2F7]/80 sm:flex-row sm:items-center sm:justify-between"
+    <div className="space-y-4">
+      {canCreate && (
+        <div className="rounded-3xl border border-gray-100 bg-white px-5 py-4">
+          <div className="mb-1 text-sm font-semibold text-gray-900">{t('entityAddRecord')}</div>
+          <p className="mb-3 text-xs text-gray-400">{t('entityCategoryPrefillHint')}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex gap-2 sm:col-span-2">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setType('EXPENSE')}
+                className={`rounded-xl px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-60 ${
+                  type === 'EXPENSE'
+                    ? 'bg-rose-500/10 text-rose-700'
+                    : 'bg-[#F2F2F7] text-gray-600'
+                }`}
+              >
+                {t('expense')}
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setType('INCOME')}
+                className={`rounded-xl px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-60 ${
+                  type === 'INCOME'
+                    ? 'bg-emerald-500/10 text-emerald-700'
+                    : 'bg-[#F2F2F7] text-gray-600'
+                }`}
+              >
+                {t('income')}
+              </button>
+            </div>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('date')}</span>
+              <input
+                type="date"
+                value={date}
+                onChange={(event) => setDate(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('amount')}</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('pool')}</span>
+              <select
+                value={poolId}
+                onChange={(event) => setPoolId(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              >
+                <option value="">{t('selectPool')}</option>
+                {pools.map((pool) => (
+                  <option key={pool.id} value={pool.id}>
+                    {pool.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('content')}</span>
+              <input
+                type="text"
+                value={content}
+                onChange={(event) => setContent(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600 sm:col-span-2">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('note')}</span>
+              <input
+                type="text"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+          </div>
+          {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
+          {message ? <p className="mt-3 text-sm text-[#34C759]">{message}</p> : null}
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={handleCreate}
+              disabled={pending || !amount.trim() || !poolId}
+              className="rounded-xl bg-[#007AFF] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#0066D6] disabled:opacity-50"
             >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-gray-900">
-                    {row.content?.trim() || row.note?.trim() || t('content')}
-                  </span>
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                      row.type === 'INCOME'
-                        ? 'bg-emerald-500/10 text-emerald-700'
-                        : 'bg-rose-500/10 text-rose-700'
-                    }`}
-                  >
-                    {row.type === 'INCOME' ? t('income') : t('expense')}
-                  </span>
-                  <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
-                    {statusLabel(t, row.status)}
-                  </span>
-                </div>
-                <div className="mt-1 truncate text-xs text-gray-500">
-                  {formatShortDate(row.date, locale)}
-                  {row.categoryPath ? ` · ${row.categoryPath}` : ''}
-                  {row.userName ? ` · ${row.userName}` : ''}
-                </div>
-              </div>
-              <div className="shrink-0 text-sm font-semibold tabular-nums text-gray-900">
-                {formatCurrency(locale, row.amount)}
-              </div>
-            </Link>
-          </li>
-        ))}
-      </ul>
+              {pending ? t('submitting') : t('entityAddRecord')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {rows.length === 0 ? (
+        <EmptyState
+          message={filteredEmpty ? t('entityHubSearchNoResults') : t('entityNoRecords')}
+        />
+      ) : (
+        <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
+          <ul className="divide-y divide-gray-100">
+            {rows.map((row) => (
+              <li key={row.id}>
+                <Link
+                  href={`/report?categoryId=${encodeURIComponent(entityId)}&open=${encodeURIComponent(row.id)}`}
+                  className="flex flex-col gap-1 px-4 py-3 transition-colors hover:bg-[#F2F2F7]/80 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-gray-900">
+                        {row.content?.trim() || row.note?.trim() || t('content')}
+                      </span>
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                          row.type === 'INCOME'
+                            ? 'bg-emerald-500/10 text-emerald-700'
+                            : 'bg-rose-500/10 text-rose-700'
+                        }`}
+                      >
+                        {row.type === 'INCOME' ? t('income') : t('expense')}
+                      </span>
+                      <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                        {statusLabel(t, row.status)}
+                      </span>
+                    </div>
+                    <div className="mt-1 truncate text-xs text-gray-500">
+                      {formatShortDate(row.date, locale)}
+                      {row.categoryPath ? ` · ${row.categoryPath}` : ''}
+                      {row.userName ? ` · ${row.userName}` : ''}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-sm font-semibold tabular-nums text-gray-900">
+                    {formatCurrency(locale, row.amount)}
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }
@@ -497,60 +674,256 @@ function AccountsPanel({
 function ContractsPanel({
   locale,
   t,
+  entityId,
   canView,
+  canCreate,
+  pools,
   rows,
   filteredEmpty,
 }: {
   locale: Locale
   t: ReturnType<typeof createTranslator>
+  entityId: string
   canView: boolean
+  canCreate: boolean
+  pools: HubPoolOption[]
   rows: EntityHubContractItem[]
   filteredEmpty: boolean
 }) {
+  const router = useRouter()
+  const [pending, startTransition] = useTransition()
+  const [title, setTitle] = useState('')
+  const [type, setType] = useState<'INCOME' | 'EXPENSE'>('EXPENSE')
+  const [effectiveDate, setEffectiveDate] = useState(todayIsoDate)
+  const [expiryDate, setExpiryDate] = useState(todayIsoDate)
+  const [reminderDays, setReminderDays] = useState('15')
+  const [amount, setAmount] = useState('')
+  const [poolId, setPoolId] = useState('')
+  const [content, setContent] = useState('')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+
   if (!canView) return <EmptyState message={t('entityNoPermissionContracts')} />
-  if (rows.length === 0) {
-    return (
-      <EmptyState
-        message={filteredEmpty ? t('entityHubSearchNoResults') : t('entityNoContracts')}
-      />
-    )
+
+  function handleCreate() {
+    if (!canCreate) return
+    const numeric = Number(amount)
+    const days = Number(reminderDays)
+    if (!title.trim() || !amount.trim() || !Number.isFinite(numeric) || !Number.isFinite(days)) {
+      setError(t('fillRequiredFields'))
+      return
+    }
+
+    setError(null)
+    setMessage(null)
+    startTransition(async () => {
+      const result = await createEntityHubContract(entityId, {
+        title: title.trim(),
+        type,
+        effectiveDate,
+        expiryDate,
+        reminderDays: days,
+        amount: numeric,
+        content: content.trim() || undefined,
+        note: note.trim() || undefined,
+        poolId: poolId || undefined,
+      })
+      if (!result.success) {
+        setError(result.error || t('saveFailed'))
+        return
+      }
+      setTitle('')
+      setAmount('')
+      setContent('')
+      setNote('')
+      setReminderDays('15')
+      setMessage(t('entityContractSaved'))
+      router.refresh()
+    })
   }
 
   return (
-    <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
-      <ul className="divide-y divide-gray-100">
-        {rows.map((row) => (
-          <li key={row.id}>
-            <Link
-              href={`/contracts?open=${encodeURIComponent(row.id)}`}
-              className="flex flex-col gap-1 px-4 py-3 transition-colors hover:bg-[#F2F2F7]/80 sm:flex-row sm:items-center sm:justify-between"
+    <div className="space-y-4">
+      {canCreate && (
+        <div className="rounded-3xl border border-gray-100 bg-white px-5 py-4">
+          <div className="mb-1 text-sm font-semibold text-gray-900">{t('entityAddContract')}</div>
+          <p className="mb-3 text-xs text-gray-400">{t('entityCategoryPrefillHint')}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm text-gray-600 sm:col-span-2">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('contractTitle')}</span>
+              <input
+                type="text"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder={t('contractTitlePlaceholder')}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <div className="flex gap-2 sm:col-span-2">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setType('EXPENSE')}
+                className={`rounded-xl px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-60 ${
+                  type === 'EXPENSE'
+                    ? 'bg-rose-500/10 text-rose-700'
+                    : 'bg-[#F2F2F7] text-gray-600'
+                }`}
+              >
+                {t('expense')}
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setType('INCOME')}
+                className={`rounded-xl px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-60 ${
+                  type === 'INCOME'
+                    ? 'bg-emerald-500/10 text-emerald-700'
+                    : 'bg-[#F2F2F7] text-gray-600'
+                }`}
+              >
+                {t('income')}
+              </button>
+            </div>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('effectiveDate')}</span>
+              <input
+                type="date"
+                value={effectiveDate}
+                onChange={(event) => setEffectiveDate(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('expiryDate')}</span>
+              <input
+                type="date"
+                value={expiryDate}
+                onChange={(event) => setExpiryDate(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('amount')}</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('reminderDays')}</span>
+              <input
+                type="number"
+                min="0"
+                value={reminderDays}
+                onChange={(event) => setReminderDays(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('pool')}</span>
+              <select
+                value={poolId}
+                onChange={(event) => setPoolId(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              >
+                <option value="">—</option>
+                {pools.map((pool) => (
+                  <option key={pool.id} value={pool.id}>
+                    {pool.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('note')}</span>
+              <input
+                type="text"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600 sm:col-span-2">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('content')}</span>
+              <input
+                type="text"
+                value={content}
+                onChange={(event) => setContent(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+          </div>
+          {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
+          {message ? <p className="mt-3 text-sm text-[#34C759]">{message}</p> : null}
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={handleCreate}
+              disabled={pending || !title.trim() || !amount.trim()}
+              className="rounded-xl bg-[#007AFF] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#0066D6] disabled:opacity-50"
             >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-gray-900">{row.title}</span>
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                      row.type === 'INCOME'
-                        ? 'bg-emerald-500/10 text-emerald-700'
-                        : 'bg-rose-500/10 text-rose-700'
-                    }`}
-                  >
-                    {row.type === 'INCOME' ? t('income') : t('expense')}
-                  </span>
-                </div>
-                <div className="mt-1 truncate text-xs text-gray-500">
-                  {formatShortDate(row.effectiveDate, locale)} → {formatShortDate(row.expiryDate, locale)}
-                  {row.categoryPath ? ` · ${row.categoryPath}` : ''}
-                  {row.poolName ? ` · ${row.poolName}` : ''}
-                </div>
-              </div>
-              <div className="shrink-0 text-sm font-semibold tabular-nums text-gray-900">
-                {formatCurrency(locale, row.amount)}
-              </div>
-            </Link>
-          </li>
-        ))}
-      </ul>
+              {pending ? t('submitting') : t('entityAddContract')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {rows.length === 0 ? (
+        <EmptyState
+          message={filteredEmpty ? t('entityHubSearchNoResults') : t('entityNoContracts')}
+        />
+      ) : (
+        <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
+          <ul className="divide-y divide-gray-100">
+            {rows.map((row) => (
+              <li key={row.id}>
+                <Link
+                  href={`/contracts?open=${encodeURIComponent(row.id)}`}
+                  className="flex flex-col gap-1 px-4 py-3 transition-colors hover:bg-[#F2F2F7]/80 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-gray-900">{row.title}</span>
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                          row.type === 'INCOME'
+                            ? 'bg-emerald-500/10 text-emerald-700'
+                            : 'bg-rose-500/10 text-rose-700'
+                        }`}
+                      >
+                        {row.type === 'INCOME' ? t('income') : t('expense')}
+                      </span>
+                    </div>
+                    <div className="mt-1 truncate text-xs text-gray-500">
+                      {formatShortDate(row.effectiveDate, locale)} →{' '}
+                      {formatShortDate(row.expiryDate, locale)}
+                      {row.categoryPath ? ` · ${row.categoryPath}` : ''}
+                      {row.poolName ? ` · ${row.poolName}` : ''}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-sm font-semibold tabular-nums text-gray-900">
+                    {formatCurrency(locale, row.amount)}
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }
@@ -558,57 +931,191 @@ function ContractsPanel({
 function MattersPanel({
   locale,
   t,
+  entityId,
   canView,
+  canCreate,
   rows,
   filteredEmpty,
 }: {
   locale: Locale
   t: ReturnType<typeof createTranslator>
+  entityId: string
   canView: boolean
+  canCreate: boolean
   rows: EntityHubActivityItem[]
   filteredEmpty: boolean
 }) {
+  const router = useRouter()
+  const [pending, startTransition] = useTransition()
+  const [title, setTitle] = useState('')
+  const [eventDate, setEventDate] = useState(todayIsoDate)
+  const [reminderDays, setReminderDays] = useState('15')
+  const [visibility, setVisibility] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC')
+  const [content, setContent] = useState('')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+
   if (!canView) return <EmptyState message={t('entityNoPermissionMatters')} />
-  if (rows.length === 0) {
-    return (
-      <EmptyState
-        message={filteredEmpty ? t('entityHubSearchNoResults') : t('entityNoMatters')}
-      />
-    )
+
+  function handleCreate() {
+    if (!canCreate) return
+    const days = Number(reminderDays)
+    if (!title.trim() || !Number.isFinite(days)) {
+      setError(t('fillRequiredFields'))
+      return
+    }
+
+    setError(null)
+    setMessage(null)
+    startTransition(async () => {
+      const result = await createEntityHubActivity(entityId, {
+        title: title.trim(),
+        eventDate,
+        reminderDays: days,
+        visibility,
+        content: content.trim() || undefined,
+        note: note.trim() || undefined,
+      })
+      if (!result.success) {
+        setError(result.error || t('saveFailed'))
+        return
+      }
+      setTitle('')
+      setContent('')
+      setNote('')
+      setReminderDays('15')
+      setVisibility('PUBLIC')
+      setMessage(t('entityMatterSaved'))
+      router.refresh()
+    })
   }
 
   return (
-    <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
-      <ul className="divide-y divide-gray-100">
-        {rows.map((row) => (
-          <li key={row.id}>
-            <Link
-              href={`/activities?open=${encodeURIComponent(row.id)}`}
-              className="flex flex-col gap-1 px-4 py-3 transition-colors hover:bg-[#F2F2F7]/80 sm:flex-row sm:items-center sm:justify-between"
+    <div className="space-y-4">
+      {canCreate && (
+        <div className="rounded-3xl border border-gray-100 bg-white px-5 py-4">
+          <div className="mb-1 text-sm font-semibold text-gray-900">{t('entityAddMatter')}</div>
+          <p className="mb-3 text-xs text-gray-400">{t('entityCategoryPrefillHint')}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm text-gray-600 sm:col-span-2">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('activityTitle')}</span>
+              <input
+                type="text"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder={t('activityTitlePlaceholder')}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('date')}</span>
+              <input
+                type="date"
+                value={eventDate}
+                onChange={(event) => setEventDate(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('reminderDays')}</span>
+              <input
+                type="number"
+                min="0"
+                value={reminderDays}
+                onChange={(event) => setReminderDays(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('publicActivity')} / {t('privateActivity')}</span>
+              <select
+                value={visibility}
+                onChange={(event) => setVisibility(event.target.value as 'PUBLIC' | 'PRIVATE')}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              >
+                <option value="PUBLIC">{t('publicActivity')}</option>
+                <option value="PRIVATE">{t('privateActivity')}</option>
+              </select>
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('note')}</span>
+              <input
+                type="text"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600 sm:col-span-2">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('content')}</span>
+              <input
+                type="text"
+                value={content}
+                onChange={(event) => setContent(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+          </div>
+          {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
+          {message ? <p className="mt-3 text-sm text-[#34C759]">{message}</p> : null}
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={handleCreate}
+              disabled={pending || !title.trim()}
+              className="rounded-xl bg-[#007AFF] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#0066D6] disabled:opacity-50"
             >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-gray-900">{row.title}</span>
-                  {row.visibility === 'PRIVATE' && (
-                    <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
-                      {t('privateActivity')}
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1 truncate text-xs text-gray-500">
-                  {formatShortDate(row.eventDate, locale)}
-                  {row.categoryPath ? ` · ${row.categoryPath}` : ''}
-                  {row.userName ? ` · ${row.userName}` : ''}
-                </div>
-                {row.content?.trim() ? (
-                  <div className="mt-0.5 truncate text-xs text-gray-400">{row.content}</div>
-                ) : null}
-              </div>
-              <div className="shrink-0 text-xs font-semibold text-[#007AFF]">{t('detail')} →</div>
-            </Link>
-          </li>
-        ))}
-      </ul>
+              {pending ? t('submitting') : t('entityAddMatter')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {rows.length === 0 ? (
+        <EmptyState
+          message={filteredEmpty ? t('entityHubSearchNoResults') : t('entityNoMatters')}
+        />
+      ) : (
+        <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
+          <ul className="divide-y divide-gray-100">
+            {rows.map((row) => (
+              <li key={row.id}>
+                <Link
+                  href={`/activities?open=${encodeURIComponent(row.id)}`}
+                  className="flex flex-col gap-1 px-4 py-3 transition-colors hover:bg-[#F2F2F7]/80 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-gray-900">{row.title}</span>
+                      {row.visibility === 'PRIVATE' && (
+                        <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                          {t('privateActivity')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 truncate text-xs text-gray-500">
+                      {formatShortDate(row.eventDate, locale)}
+                      {row.categoryPath ? ` · ${row.categoryPath}` : ''}
+                      {row.userName ? ` · ${row.userName}` : ''}
+                    </div>
+                    {row.content?.trim() ? (
+                      <div className="mt-0.5 truncate text-xs text-gray-400">{row.content}</div>
+                    ) : null}
+                  </div>
+                  <div className="shrink-0 text-xs font-semibold text-[#007AFF]">{t('detail')} →</div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }

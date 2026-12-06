@@ -2,7 +2,9 @@ import { redirect, notFound } from 'next/navigation'
 import { getSession } from '../../actions/auth'
 import { getEntityCategoryById } from '../../actions/category'
 import { getEntityHubAggregates } from '../../actions/entityHub'
+import { getCapitalPools } from '../../actions/pool'
 import { getCurrentLocale } from '@/lib/locale'
+import { hasPublicLedgerAccess } from '@/lib/access'
 import EntityHubClient from './EntityHubClient'
 
 export const metadata = {
@@ -23,9 +25,16 @@ export default async function EntityHubPage({ params }: PageProps) {
 
   const { categoryId } = await params
   const locale = await getCurrentLocale()
-  const [entity, aggregates] = await Promise.all([
+  const needsPools = hasPublicLedgerAccess(session) || Boolean(session.isAdmin)
+
+  const [entity, aggregates, pools] = await Promise.all([
     getEntityCategoryById(categoryId),
     getEntityHubAggregates(categoryId),
+    needsPools
+      ? getCapitalPools(session.userId).then((rows) =>
+          rows.map((pool) => ({ id: pool.id, name: pool.name })),
+        )
+      : Promise.resolve([] as { id: string; name: string }[]),
   ])
 
   if (!entity || !aggregates) {
@@ -39,7 +48,12 @@ export default async function EntityHubPage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen bg-[#F2F2F7] py-4">
-      <EntityHubClient locale={locale} entity={entity} aggregates={aggregates} />
+      <EntityHubClient
+        locale={locale}
+        entity={entity}
+        aggregates={aggregates}
+        pools={pools}
+      />
     </div>
   )
 }

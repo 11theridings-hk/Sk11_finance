@@ -1,5 +1,6 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
 import { getSession } from './auth'
 import { hasPublicLedgerAccess } from '@/lib/access'
@@ -8,7 +9,12 @@ import {
   categorySubtreeWhere,
   getMergedCategorySubtreeIds,
 } from '@/lib/categorySubtree'
-import { getEntityMergeGroup } from './category'
+import { getEntityMergeGroup, resolveEntityCategoryFields } from './category'
+import { createRecord } from './record'
+import { createContract } from './contract'
+import { createActivity } from './activity'
+import { getCurrentLocale } from '@/lib/locale'
+import { createTranslator } from '@/lib/i18n'
 import {
   MEMBER_VISIBLE_DOCUMENT_KINDS,
   canDeleteEntityDocuments,
@@ -97,6 +103,9 @@ export type EntityHubAggregates = {
   canViewContacts: boolean
   canWriteContacts: boolean
   canDeleteContacts: boolean
+  canCreateRecords: boolean
+  canCreateContracts: boolean
+  canCreateActivities: boolean
 }
 
 export async function getEntityHubAggregates(
@@ -128,6 +137,9 @@ export async function getEntityHubAggregates(
   const canViewContacts = canViewEntityContacts(session)
   const canWriteContacts = canWriteEntityContacts(session)
   const canDeleteContacts = canDeleteEntityContacts(session)
+  const canCreateRecords = canViewRecords
+  const canCreateContracts = canViewContracts
+  const canCreateActivities = canViewActivities
 
   const empty: EntityHubAggregates = {
     rootCategoryId: canonicalId,
@@ -147,6 +159,9 @@ export async function getEntityHubAggregates(
     canViewContacts,
     canWriteContacts,
     canDeleteContacts,
+    canCreateRecords,
+    canCreateContracts,
+    canCreateActivities,
   }
 
   const [records, contracts, activities, documents, contacts] = await Promise.all([
@@ -282,5 +297,183 @@ export async function getEntityHubAggregates(
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     })),
+  }
+}
+
+function revalidateEntityHubPaths(mergedIds: string[]) {
+  revalidatePath('/entities')
+  for (const id of mergedIds) {
+    revalidatePath(`/entities/${id}`)
+  }
+}
+
+export async function createEntityHubRecord(
+  entityCategoryId: string,
+  data: {
+    type: 'INCOME' | 'EXPENSE'
+    date: string
+    amount: number
+    content?: string
+    note?: string
+    poolId: string
+  },
+) {
+  const locale = await getCurrentLocale()
+  const t = createTranslator(locale)
+
+  try {
+    const session = await getSession()
+    if (!session) throw new Error(t('notLoggedIn'))
+    if (!hasPublicLedgerAccess(session)) throw new Error(t('unauthorized'))
+    if (!data.poolId?.trim()) throw new Error(t('selectPoolRequired'))
+    if (!Number.isFinite(data.amount) || data.amount === 0) {
+      throw new Error(t('fillRequiredFields'))
+    }
+
+    const date = new Date(data.date)
+    if (Number.isNaN(date.getTime())) throw new Error(t('fillRequiredFields'))
+
+    const fields = await resolveEntityCategoryFields(entityCategoryId, data.type)
+    if (!fields) throw new Error(t('entityCategoryInvalid'))
+
+    const signedAmount =
+      data.type === 'EXPENSE' ? -Math.abs(data.amount) : Math.abs(data.amount)
+
+    const result = await createRecord({
+      type: data.type,
+      date,
+      amount: signedAmount,
+      content: data.content?.trim() || undefined,
+      note: data.note?.trim() || undefined,
+      poolId: data.poolId,
+      categoryId: fields.categoryId,
+      subCategoryId: fields.subCategoryId,
+      thirdCategoryId: fields.thirdCategoryId,
+    })
+
+    if (!result.success) {
+      return { success: false as const, error: result.error || t('saveFailed') }
+    }
+
+    revalidateEntityHubPaths(fields.mergedIds)
+    return { success: true as const }
+  } catch (error: any) {
+    return { success: false as const, error: error?.message || t('saveFailed') }
+  }
+}
+
+export async function createEntityHubContract(
+  entityCategoryId: string,
+  data: {
+    title: string
+    type: 'INCOME' | 'EXPENSE'
+    effectiveDate: string
+    expiryDate: string
+    reminderDays: number
+    amount: number
+    content?: string
+    note?: string
+    poolId?: string
+  },
+) {
+  const locale = await getCurrentLocale()
+  const t = createTranslator(locale)
+
+  try {
+    const session = await getSession()
+    if (!session) throw new Error(t('notLoggedIn'))
+    if (!session.isAdmin) throw new Error(t('unauthorized'))
+    if (!data.title?.trim()) throw new Error(t('fillRequiredFields'))
+    if (!Number.isFinite(data.amount)) throw new Error(t('fillRequiredFields'))
+    if (!Number.isFinite(data.reminderDays) || data.reminderDays < 0) {
+      throw new Error(t('fillRequiredFields'))
+    }
+
+    const effectiveDate = new Date(data.effectiveDate)
+    const expiryDate = new Date(data.expiryDate)
+    if (Number.isNaN(effectiveDate.getTime()) || Number.isNaN(expiryDate.getTime())) {
+      throw new Error(t('fillRequiredFields'))
+    }
+
+    const fields = await resolveEntityCategoryFields(entityCategoryId, data.type)
+    if (!fields) throw new Error(t('entityCategoryInvalid'))
+
+    const signedAmount =
+      data.type === 'EXPENSE' ? -Math.abs(data.amount) : Math.abs(data.amount)
+
+    const result = await createContract({
+      title: data.title.trim(),
+      type: data.type,
+      effectiveDate,
+      expiryDate,
+      reminderDays: data.reminderDays,
+      amount: signedAmount,
+      content: data.content?.trim() || undefined,
+      note: data.note?.trim() || undefined,
+      poolId: data.poolId || undefined,
+      categoryId: fields.categoryId,
+      subCategoryId: fields.subCategoryId,
+      thirdCategoryId: fields.thirdCategoryId,
+    })
+
+    if (!result.success) {
+      return { success: false as const, error: result.error || t('saveFailed') }
+    }
+
+    revalidateEntityHubPaths(fields.mergedIds)
+    return { success: true as const }
+  } catch (error: any) {
+    return { success: false as const, error: error?.message || t('saveFailed') }
+  }
+}
+
+export async function createEntityHubActivity(
+  entityCategoryId: string,
+  data: {
+    title: string
+    content?: string
+    note?: string
+    eventDate: string
+    reminderDays: number
+    visibility: 'PUBLIC' | 'PRIVATE'
+  },
+) {
+  const locale = await getCurrentLocale()
+  const t = createTranslator(locale)
+
+  try {
+    const session = await getSession()
+    if (!session) throw new Error(t('notLoggedIn'))
+    if (!data.title?.trim()) throw new Error(t('fillRequiredFields'))
+    if (!Number.isFinite(data.reminderDays) || data.reminderDays < 0) {
+      throw new Error(t('fillRequiredFields'))
+    }
+
+    const eventDate = new Date(data.eventDate)
+    if (Number.isNaN(eventDate.getTime())) throw new Error(t('fillRequiredFields'))
+
+    const fields = await resolveEntityCategoryFields(entityCategoryId)
+    if (!fields) throw new Error(t('entityCategoryInvalid'))
+
+    const result = await createActivity({
+      title: data.title.trim(),
+      content: data.content?.trim() || undefined,
+      note: data.note?.trim() || undefined,
+      eventDate,
+      reminderDays: data.reminderDays,
+      visibility: data.visibility,
+      categoryId: fields.categoryId,
+      subCategoryId: fields.subCategoryId,
+      thirdCategoryId: fields.thirdCategoryId,
+    })
+
+    if (!result.success) {
+      return { success: false as const, error: result.error || t('saveFailed') }
+    }
+
+    revalidateEntityHubPaths(fields.mergedIds)
+    return { success: true as const }
+  } catch (error: any) {
+    return { success: false as const, error: error?.message || t('saveFailed') }
   }
 }
