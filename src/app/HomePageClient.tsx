@@ -6,6 +6,8 @@ import { createCategory } from './actions/category'
 import { createTranslator, formatCurrency, type Locale } from '@/lib/i18n'
 import { compressImage, MAX_PDF_PAGES, prepareAttachments, type ClientAttachment } from '@/lib/image'
 import OcrNoteButton, { type OcrResolvedPayload } from '@/components/OcrNoteButton'
+import LedgerAttachmentKindSelect from '@/components/LedgerAttachmentKindSelect'
+import type { LedgerAttachmentKindValue } from '@/lib/ledgerAttachment'
 import RecordDetailModal from './RecordDetailModal'
 
 type SessionInfo = {
@@ -90,6 +92,7 @@ export default function HomePageClient({ locale, session, stats, initialDate, in
   const [attachments, setAttachments] = useState<ClientAttachment[]>([])
   const [ocrAttachmentIndex, setOcrAttachmentIndex] = useState(0)
   const [attachmentNote, setAttachmentNote] = useState('')
+  const [ledgerKind, setLedgerKind] = useState<LedgerAttachmentKindValue>('PAYMENT_NOTICE')
   const [note, setNote] = useState('')
   const [content, setContent] = useState('')
   const [ocrMemo, setOcrMemo] = useState('')
@@ -249,6 +252,7 @@ export default function HomePageClient({ locale, session, stats, initialDate, in
               url: a.url,
               size: a.size,
               note: a.note || attachmentNote || undefined,
+              ledgerKind,
             }))
           : undefined,
       initialMemo: ocrMemo.trim() || undefined,
@@ -261,7 +265,7 @@ export default function HomePageClient({ locale, session, stats, initialDate, in
       alert(`${t('submitFailed')}: ${res.error}`)
       setIsSubmitting(false)
     }
-  }, [amount, attachments, attachmentNote, categoryId, content, date, note, ocrMemo, poolId, subCategoryId, t, thirdCategoryId, type])
+  }, [amount, attachments, attachmentNote, categoryId, content, date, ledgerKind, note, ocrMemo, poolId, subCategoryId, t, thirdCategoryId, type])
 
   useEffect(() => {
     if (!showConfirmDialog || countdown <= 0) {
@@ -452,7 +456,7 @@ export default function HomePageClient({ locale, session, stats, initialDate, in
                 <option value="">{t('selectPool')}</option>
                 {pools.map(pool => (
                   <option key={pool.id} value={pool.id}>
-                    {pool.name} {pool.isReviewRequired ? `(${t('reviewAccount')})` : ''}
+                    {pool.name}
                   </option>
                 ))}
               </select>
@@ -496,23 +500,43 @@ export default function HomePageClient({ locale, session, stats, initialDate, in
                 onChange={handleImageChange}
                 className="w-full text-sm text-gray-600 file:mr-4 file:py-2.5 file:px-5 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-[#007AFF]/10 file:text-[#007AFF] hover:file:bg-[#007AFF]/20 transition-colors cursor-pointer"
               />
-              <input
-                type="text"
-                value={attachmentNote}
-                onChange={(e) => {
-                  const value = e.target.value
-                  setAttachmentNote(value)
-                  setAttachments((prev) =>
-                    prev.map((item, index) =>
-                      index === (attachments[ocrAttachmentIndex] ? ocrAttachmentIndex : 0)
-                        ? { ...item, note: value }
-                        : item
-                    )
-                  )
-                }}
-                className={`${inputClass} mt-3`}
-                placeholder={t('attachmentTypePlaceholder')}
-              />
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500">
+                    {t('ledgerAttachKind')}
+                  </label>
+                  <LedgerAttachmentKindSelect
+                    locale={locale}
+                    value={ledgerKind}
+                    onChange={setLedgerKind}
+                    disabled={isSubmitting || countdown > 0}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500">
+                    {t('note')}
+                  </label>
+                  <input
+                    type="text"
+                    value={attachmentNote}
+                    onChange={(e) => {
+                      const value = e.target.value
+                      setAttachmentNote(value)
+                      setAttachments((prev) =>
+                        prev.map((item, index) =>
+                          index === (attachments[ocrAttachmentIndex] ? ocrAttachmentIndex : 0)
+                            ? { ...item, note: value }
+                            : item
+                        )
+                      )
+                    }}
+                    className={inputClass}
+                    placeholder={t('attachmentNotePlaceholder')}
+                  />
+                </div>
+              </div>
+              <p className="mt-2 text-xs text-gray-500">{t('ledgerAttachRequiredHint')}</p>
               {attachments.length > 0 && (
                 <div className="mt-3 space-y-2">
                   {attachments.length > 1 && (

@@ -131,11 +131,8 @@ export async function createPublicLedgerForWhatsApp(input: CreateLedgerForWhatsA
   const date = input.date || new Date()
 
   return prisma.$transaction(async (tx) => {
-    let status = 'APPROVED'
-    if (input.poolId) {
-      const pool = await tx.capitalPool.findUnique({ where: { id: input.poolId } })
-      if (pool?.isReviewRequired) status = 'PENDING'
-    }
+    // Soft-retire pool review gate: WhatsApp creates land as APPROVED/完成.
+    const status = 'APPROVED'
 
     const record = await tx.record.create({
       data: {

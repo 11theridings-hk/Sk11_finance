@@ -8,6 +8,8 @@ import { loadClientPdfLibs, loadJSZip } from '@/lib/client-pdf'
 import { createTranslator, formatCurrency, type Locale } from '@/lib/i18n'
 import { compressImage, MAX_PDF_PAGES, prepareAttachments, type ClientAttachment } from '@/lib/image'
 import OcrNoteButton, { type OcrResolvedPayload } from '@/components/OcrNoteButton'
+import LedgerAttachmentKindSelect from '@/components/LedgerAttachmentKindSelect'
+import type { LedgerAttachmentKindValue } from '@/lib/ledgerAttachment'
 import RecordDetailModal from '../RecordDetailModal'
 import {
   type ReportTab,
@@ -226,6 +228,7 @@ export default function ReportClient({ categories, users, pools, locale }: Props
   const [editAttachments, setEditAttachments] = useState<ClientAttachment[]>([])
   const [ocrAttachmentIndex, setOcrAttachmentIndex] = useState(0)
   const [editAttachmentNote, setEditAttachmentNote] = useState('')
+  const [editLedgerKind, setEditLedgerKind] = useState<LedgerAttachmentKindValue>('PAYMENT_NOTICE')
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false)
 
   const currentCategory = categories.find((item) => item.id === categoryId)
@@ -262,6 +265,7 @@ export default function ReportClient({ categories, users, pools, locale }: Props
     setEditAttachments([])
     setOcrAttachmentIndex(0)
     setEditAttachmentNote('')
+    setEditLedgerKind('PAYMENT_NOTICE')
   }
 
   const submitEdit = async () => {
@@ -288,6 +292,7 @@ export default function ReportClient({ categories, users, pools, locale }: Props
               url: a.url,
               size: a.size,
               note: a.note || editAttachmentNote || undefined,
+              ledgerKind: editLedgerKind,
             }))
           : undefined,
     })
@@ -2143,23 +2148,32 @@ export default function ReportClient({ categories, users, pools, locale }: Props
                     />
                   </div>
                   <input type="file" accept="image/*,application/pdf" onChange={handleEditAttachmentChange} className="w-full text-sm text-gray-600 file:mr-4 file:py-2.5 file:px-5 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-[#007AFF]/10 file:text-[#007AFF]" />
-                  <input
-                    type="text"
-                    value={editAttachmentNote}
-                    onChange={(e) => {
-                      const value = e.target.value
-                      setEditAttachmentNote(value)
-                      setEditAttachments((prev) =>
-                        prev.map((item, index) =>
-                          index === (editAttachments[ocrAttachmentIndex] ? ocrAttachmentIndex : 0)
-                            ? { ...item, note: value }
-                            : item
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <LedgerAttachmentKindSelect
+                      locale={locale}
+                      value={editLedgerKind}
+                      onChange={setEditLedgerKind}
+                      disabled={isSubmittingEdit}
+                      className={inputClass}
+                    />
+                    <input
+                      type="text"
+                      value={editAttachmentNote}
+                      onChange={(e) => {
+                        const value = e.target.value
+                        setEditAttachmentNote(value)
+                        setEditAttachments((prev) =>
+                          prev.map((item, index) =>
+                            index === (editAttachments[ocrAttachmentIndex] ? ocrAttachmentIndex : 0)
+                              ? { ...item, note: value }
+                              : item
+                          )
                         )
-                      )
-                    }}
-                    placeholder={t('attachmentTypePlaceholder')}
-                    className={`${inputClass} mt-3`}
-                  />
+                      }}
+                      placeholder={t('attachmentNotePlaceholder')}
+                      className={inputClass}
+                    />
+                  </div>
                   {editAttachments.length > 0 && (
                     <div className="mt-3 space-y-2">
                       {editAttachments.length > 1 && (

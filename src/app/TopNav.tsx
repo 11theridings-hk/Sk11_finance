@@ -68,6 +68,11 @@ export default function TopNav({
     primaryNavItems.push({ name: t('entities'), href: '/entities' })
   }
 
+  // Report sits with private ledger + entities; admin-gated (page still redirects non-admins).
+  if (session?.isAdmin) {
+    primaryNavItems.push({ name: t('report'), href: '/report' })
+  }
+
   const secondaryNavItems: NavItem[] = []
 
   if (hasPublicLedgerAccess(session)) {
@@ -99,12 +104,12 @@ export default function TopNav({
   }
 
   if (session?.isAdmin) {
+    // Soft-retired approval queue: keep reachable for historical PENDING, not primary.
     secondaryNavItems.push({ name: t('review'), href: '/review', count: pendingCount })
     secondaryNavItems.push({ name: t('payment'), href: '/payment', count: pendingPaymentCount })
     if (pluginFlags.contracts) {
       secondaryNavItems.push({ name: t('contracts'), href: '/contracts', count: contractReminderCount })
     }
-    secondaryNavItems.push({ name: t('report'), href: '/report' })
     secondaryNavItems.push({ name: t('admin'), href: '/admin' })
   }
 

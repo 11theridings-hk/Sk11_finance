@@ -1,12 +1,25 @@
 'use client'
 
 import { useState } from 'react'
-import { addRecordAttachment, appendRecordOcrFields, deleteRecord, addRecordMemo } from './actions/record'
+import {
+  addRecordAttachment,
+  appendRecordOcrFields,
+  deleteRecord,
+  addRecordMemo,
+  updateRecordAttachmentKind,
+} from './actions/record'
 import { createTranslator, formatCurrency, type Locale } from '@/lib/i18n'
 import { compressImage, MAX_PDF_PAGES, openAttachment, prepareAttachments, type ClientAttachment } from '@/lib/image'
 import NoteTimeline from '@/components/NoteTimeline'
 import OcrNoteButton, { type OcrResolvedPayload } from '@/components/OcrNoteButton'
 import OcrSavedAttachmentButton from '@/components/OcrSavedAttachmentButton'
+import LedgerAttachmentKindSelect, {
+  ledgerAttachmentKindLabel,
+} from '@/components/LedgerAttachmentKindSelect'
+import {
+  normalizeLedgerAttachmentKind,
+  type LedgerAttachmentKindValue,
+} from '@/lib/ledgerAttachment'
 
 export default function RecordDetailModal({
   record,
@@ -20,6 +33,7 @@ export default function RecordDetailModal({
   const t = createTranslator(locale)
   const [attachments, setAttachments] = useState<ClientAttachment[]>([])
   const [attachmentNote, setAttachmentNote] = useState('')
+  const [ledgerKind, setLedgerKind] = useState<LedgerAttachmentKindValue>('PAYMENT_NOTICE')
   const [pendingOcrContent, setPendingOcrContent] = useState('')
   const [pendingOcrNote, setPendingOcrNote] = useState('')
   const [loading, setLoading] = useState(false)
@@ -50,6 +64,17 @@ export default function RecordDetailModal({
     }
   }
 
+  const handleKindChange = async (attachmentId: string, next: LedgerAttachmentKindValue) => {
+    setLoading(true)
+    const res = await updateRecordAttachmentKind(attachmentId, next)
+    if (!res.success) {
+      alert(res.error)
+      setLoading(false)
+      return
+    }
+    window.location.reload()
+  }
+
   const handleAppendAttachment = async () => {
     if (attachments.length === 0) return
     setLoading(true)
@@ -58,6 +83,7 @@ export default function RecordDetailModal({
         url: page.url,
         size: page.size,
         note: page.note || attachmentNote || undefined,
+        ledgerKind,
       })
       if (!res.success) {
         alert(res.error)
@@ -196,15 +222,41 @@ export default function RecordDetailModal({
                         <span className="text-xs text-gray-400">{new Date(item.createdAt).toLocaleString(locale === 'en' ? 'en-HK' : 'zh-HK')}</span>
                       </div>
                     </div>
+                    <div className="mt-2">
+                      <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500">
+                        {t('ledgerAttachKind')}
+                      </label>
+                      <LedgerAttachmentKindSelect
+                        locale={locale}
+                        value={normalizeLedgerAttachmentKind(item.ledgerKind)}
+                        onChange={(next) => void handleKindChange(item.id, next)}
+                        disabled={loading}
+                        className="w-full rounded-xl bg-[#F2F2F7] px-3 py-2 text-sm text-gray-900 outline-none"
+                      />
+                    </div>
                     <div className="mt-1 text-gray-500">{item.note || '-'}</div>
-                    <div className="mt-1 text-xs text-gray-400">{item.uploader?.roleName || '-'}</div>
+                    <div className="mt-1 text-xs text-gray-400">
+                      {ledgerAttachmentKindLabel(t, normalizeLedgerAttachmentKind(item.ledgerKind))}
+                      {' · '}
+                      {item.uploader?.roleName || '-'}
+                    </div>
                   </div>
                 ))
               )}
             </div>
-            <div className="grid grid-cols-1 gap-3 border-t border-gray-100 pt-3 md:grid-cols-[1fr,1fr,auto]">
+            <div className="space-y-3 border-t border-gray-100 pt-3">
               <input type="file" accept="image/*,application/pdf" onChange={handleAttachmentChange} className="w-full text-sm text-gray-600 file:mr-4 file:rounded-xl file:border-0 file:bg-[#007AFF]/10 file:px-4 file:py-2 file:font-semibold file:text-[#007AFF]" />
-              <input value={attachmentNote} onChange={(e) => setAttachmentNote(e.target.value)} placeholder={t('attachmentNotePlaceholder')} className="w-full rounded-xl bg-[#F2F2F7] px-3 py-3 text-sm text-gray-900 outline-none" />
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <LedgerAttachmentKindSelect
+                  locale={locale}
+                  value={ledgerKind}
+                  onChange={setLedgerKind}
+                  disabled={loading}
+                  className="w-full rounded-xl bg-[#F2F2F7] px-3 py-3 text-sm text-gray-900 outline-none"
+                />
+                <input value={attachmentNote} onChange={(e) => setAttachmentNote(e.target.value)} placeholder={t('attachmentNotePlaceholder')} className="w-full rounded-xl bg-[#F2F2F7] px-3 py-3 text-sm text-gray-900 outline-none" />
+              </div>
+              <p className="text-xs text-gray-500">{t('ledgerAttachRequiredHint')}</p>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <OcrNoteButton
                   locale={locale}
