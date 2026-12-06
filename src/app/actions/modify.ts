@@ -5,11 +5,16 @@ import { revalidatePath } from 'next/cache'
 import { getSession } from './auth'
 import { getCurrentLocale } from '@/lib/locale'
 import { createTranslator } from '@/lib/i18n'
+import {
+  normalizeLedgerAttachmentKind,
+  type LedgerAttachmentKindValue,
+} from '@/lib/ledgerAttachment'
 
 type ModifyAttachmentInput = {
   url: string
   size: number
   note?: string
+  ledgerKind?: LedgerAttachmentKindValue | string
 }
 
 export async function requestModifyRecord(
@@ -73,6 +78,7 @@ export async function requestModifyRecord(
               fileUrl: item.url,
               size: item.size,
               note: item.note,
+              ledgerKind: normalizeLedgerAttachmentKind(item.ledgerKind),
               uploaderId: session.userId,
               categoryId: data.thirdCategoryId || data.subCategoryId || data.categoryId,
               recordId: pendingRecord.id,

@@ -7,10 +7,17 @@ import { getCurrentLocale } from '@/lib/locale'
 import { createTranslator } from '@/lib/i18n'
 import { hasPublicLedgerAccess } from '@/lib/access'
 
+import {
+  normalizeLedgerAttachmentKind,
+  type LedgerAttachmentKindValue,
+} from '@/lib/ledgerAttachment'
+
 type AttachmentPayload = {
   url: string
   size: number
   note?: string
+  /** Public-ledger taxonomy; defaults to OTHER when omitted. */
+  ledgerKind?: LedgerAttachmentKindValue | string
 }
 
 export type CreateRecordInput = {
@@ -56,14 +63,9 @@ export async function createRecord(data: CreateRecordInput) {
     const session = await assertPublicLedgerAccess()
     
     const result = await prisma.$transaction(async (tx) => {
-      // 1. 判断是否需要审核
-      let status = 'APPROVED'
-      if (data.poolId) {
-        const pool = await tx.capitalPool.findUnique({ where: { id: data.poolId } })
-        if (pool?.isReviewRequired) {
-          status = 'PENDING'
-        }
-      }
+      // New public-ledger creates default to APPROVED/完成.
+      // Pool.isReviewRequired is soft-retired for create paths (historical PENDING kept).
+      const status = 'APPROVED'
 
       const attachmentList =
         data.attachments && data.attachments.length > 0
@@ -97,6 +99,7 @@ export async function createRecord(data: CreateRecordInput) {
             fileUrl: item.url,
             size: item.size,
             note: item.note,
+            ledgerKind: normalizeLedgerAttachmentKind(item.ledgerKind),
             uploaderId: session.userId,
             categoryId: getDeepestCategoryId(data),
             recordId: record.id,
@@ -270,6 +273,7 @@ export async function addRecordAttachment(recordId: string, attachment: Attachme
           fileUrl: attachment.url,
           size: attachment.size,
           note: attachment.note,
+          ledgerKind: normalizeLedgerAttachmentKind(attachment.ledgerKind),
           uploaderId: session.userId,
           categoryId: getDeepestCategoryId(record),
           recordId
@@ -286,7 +290,43 @@ export async function addRecordAttachment(recordId: string, attachment: Attachme
 
     revalidatePath('/')
     revalidatePath('/report')
+    revalidatePath('/report/attachments')
     revalidatePath('/review')
+    revalidatePath('/admin')
+    return { success: true }
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
+}
+
+export async function updateRecordAttachmentKind(
+  attachmentId: string,
+  ledgerKind: LedgerAttachmentKindValue | string
+) {
+  try {
+    const locale = await getCurrentLocale()
+    const t = createTranslator(locale)
+    const session = await getSession()
+    if (!session) throw new Error(t('notLoggedIn'))
+    if (!hasPublicLedgerAccess(session)) throw new Error(t('unauthorized'))
+
+    const attachment = await prisma.attachment.findUnique({
+      where: { id: attachmentId },
+      include: { record: { select: { id: true, userId: true } } },
+    })
+    if (!attachment?.record) throw new Error(t('recordNotFound'))
+    if (attachment.record.userId !== session.userId && !session.isAdmin) {
+      throw new Error(t('canOnlyModifyOwnRecord'))
+    }
+
+    await prisma.attachment.update({
+      where: { id: attachmentId },
+      data: { ledgerKind: normalizeLedgerAttachmentKind(ledgerKind) },
+    })
+
+    revalidatePath('/')
+    revalidatePath('/report')
+    revalidatePath('/report/attachments')
     revalidatePath('/admin')
     return { success: true }
   } catch (error: any) {

@@ -110,6 +110,7 @@ export async function completePayment(
               fileUrl: item.url,
               size: item.size,
               note,
+              ledgerKind: 'PAYMENT_PROOF',
               uploaderId: session.userId,
               categoryId: getDeepestCategoryId(record),
               recordId: attachmentRecordId,

@@ -714,7 +714,10 @@ function PoolTab({ pools, users, locale }: { pools: any[], users: any[], locale:
             onChange={(e) => setIsReviewRequired(e.target.checked)}
             className="mr-2 rounded text-[#007AFF] focus:ring-[#007AFF]"
           />
-          {t('reviewAccount')}
+          <span>
+            {t('reviewAccount')}
+            <span className="ml-1 text-xs font-normal text-gray-400">{t('reviewAccountLegacyHint')}</span>
+          </span>
         </label>
         <button
           onClick={handleCreate}

@@ -139,6 +139,7 @@ export default function ReviewClient({
   return (
     <div className="space-y-6 pt-4">
       <h1 className="text-2xl font-bold text-gray-900">{title}</h1>
+      <p className="rounded-2xl bg-[#F2F2F7] px-4 py-3 text-sm text-gray-600">{t('reviewSoftRetiredHint')}</p>
       <div className="flex space-x-6 border-b border-gray-200">
         <button
           className={`pb-2 font-semibold ${tab === 'PENDING' ? 'border-b-2 border-[#007AFF] text-[#007AFF]' : 'text-gray-500'}`}

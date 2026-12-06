@@ -234,6 +234,8 @@ model Attachment {
   fileUrl   String // 文件路径
   size      Int // 文件大小(bytes)
   note      String?
+  /// Public-ledger taxonomy; non-record attachments stay OTHER.
+  ledgerKind LedgerAttachmentKind @default(OTHER)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -261,6 +263,15 @@ model Attachment {
   recurringInstance RecurringInstance? @relation("RecurringInstanceAttachments", fields: [recurringInstanceId], references: [id])
 
   @@index([payrollPdfId])
+  @@index([recordId, ledgerKind])
+}
+
+/// Public ledger (Record) attachment kinds. Existing rows migrate to OTHER.
+enum LedgerAttachmentKind {
+  PAYMENT_NOTICE
+  PAYMENT_PROOF
+  FORMAL_RECEIPT
+  OTHER
 }
 
 enum DocumentKind {

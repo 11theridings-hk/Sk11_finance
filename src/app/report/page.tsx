@@ -33,11 +33,17 @@ export default async function ReportPage() {
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,_#E8F1FF_0%,_#F2F2F7_42%,_#F7F8FA_100%)]">
       <header className="bg-white/80 backdrop-blur border-b border-gray-200/80 sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center gap-3">
           <Link href="/" className="text-[#007AFF] text-sm font-semibold hover:opacity-80 flex items-center">
             <span className="text-xl mr-1 leading-none">‹</span> {t('publicLedger')}
           </Link>
-          <h1 className="text-lg font-bold text-gray-900 ml-4">{t('financeReportExport')}</h1>
+          <h1 className="text-lg font-bold text-gray-900 sm:ml-4">{t('financeReportExport')}</h1>
+          <Link
+            href="/report/attachments"
+            className="ml-auto rounded-full bg-[#007AFF]/10 px-3 py-1.5 text-sm font-semibold text-[#007AFF] hover:bg-[#007AFF]/15"
+          >
+            {t('ledgerAttachFollowupTitle')}
+          </Link>
         </div>
       </header>
 
