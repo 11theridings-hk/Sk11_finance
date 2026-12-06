@@ -14,6 +14,11 @@ import {
   normalizeCategoryNodeRole,
   type CategoryNodeRole,
 } from '@/lib/categoryNodeRole'
+import {
+  entityMergeKey,
+  groupEntitiesByNameRole,
+  pickCanonicalEntityId,
+} from '@/lib/entityMerge'
 
 async function checkAdmin() {
   const session = await getSession()
@@ -105,7 +110,7 @@ export async function getFlatCategories() {
   })
 }
 
-/** 實體一覽：COMPANY／PERSON／PROPERTY／EQUIPMENT／VEHICLE／YACHT */
+/** 實體一覽：COMPANY／PERSON／PROPERTY／EQUIPMENT／VEHICLE／YACHT（同名＋角色自動合併） */
 export async function getEntityCategories() {
   const entities = await prisma.category.findMany({
     where: {
@@ -119,70 +124,165 @@ export async function getEntityCategories() {
     orderBy: [{ nodeRole: 'asc' }, { createdAt: 'asc' }],
   })
 
-  return entities.map((entity) => {
-    const pathParts: string[] = []
-    if (entity.parent?.name) {
-      pathParts.push(entity.parent.name)
-    }
-    pathParts.push(entity.name)
-    return {
-      id: entity.id,
-      name: entity.name,
+  const groups = groupEntitiesByNameRole(
+    entities.map((entity) => ({
+      ...entity,
       nodeRole: entity.nodeRole as CategoryNodeRole,
-      parentId: entity.parentId,
+    })),
+  )
+
+  const deduped = groups.map((group) => {
+    const canonical =
+      group.items.find((item) => item.id === group.canonicalId) ?? group.items[0]
+    const pathParts: string[] = []
+    if (canonical.parent?.name) {
+      pathParts.push(canonical.parent.name)
+    }
+    pathParts.push(canonical.name)
+    return {
+      id: canonical.id,
+      name: canonical.name,
+      nodeRole: canonical.nodeRole,
+      parentId: canonical.parentId,
       pathLabel: pathParts.join(' › '),
-      parent: entity.parent
+      mergedCategoryIds: group.mergedIds,
+      parent: canonical.parent
         ? {
-            id: entity.parent.id,
-            name: entity.parent.name,
-            nodeRole: entity.parent.nodeRole as CategoryNodeRole,
+            id: canonical.parent.id,
+            name: canonical.parent.name,
+            nodeRole: canonical.parent.nodeRole as CategoryNodeRole,
           }
         : null,
     }
   })
+
+  return deduped.sort((a, b) => {
+    if (a.nodeRole !== b.nodeRole) return a.nodeRole.localeCompare(b.nodeRole)
+    return a.name.localeCompare(b.name, 'zh-HK')
+  })
 }
 
-export async function getEntityCategoryById(categoryId: string) {
+/** Resolve merge peers that share the same display name + nodeRole as this entity. */
+export async function getEntityMergeGroup(
+  categoryId: string,
+): Promise<{ canonicalId: string; mergedIds: string[] } | null> {
   const category = await prisma.category.findUnique({
     where: { id: categoryId },
-    include: {
-      parent: {
-        select: { id: true, name: true, nodeRole: true },
-      },
-      children: {
-        where: { nodeRole: { in: [...ENTITY_NODE_ROLES] } },
-        select: { id: true, name: true, nodeRole: true },
-        orderBy: { createdAt: 'asc' },
-      },
-    },
+    select: { id: true, name: true, nodeRole: true, createdAt: true },
   })
-
   if (!category || !isEntityNodeRole(category.nodeRole as CategoryNodeRole)) {
     return null
   }
 
-  const pathParts: string[] = []
-  if (category.parent?.name) pathParts.push(category.parent.name)
-  pathParts.push(category.name)
+  const peers = await prisma.category.findMany({
+    where: {
+      nodeRole: category.nodeRole,
+    },
+    select: { id: true, name: true, nodeRole: true, createdAt: true },
+  })
+
+  const key = entityMergeKey(category.name, category.nodeRole)
+  const matched = peers.filter(
+    (peer) => entityMergeKey(peer.name, peer.nodeRole) === key,
+  )
+  if (matched.length === 0) {
+    return { canonicalId: category.id, mergedIds: [category.id] }
+  }
+
+  const group = groupEntitiesByNameRole(
+    matched.map((peer) => ({
+      ...peer,
+      nodeRole: peer.nodeRole as CategoryNodeRole,
+    })),
+  )[0]
 
   return {
-    id: category.id,
-    name: category.name,
-    nodeRole: category.nodeRole as CategoryNodeRole,
-    parentId: category.parentId,
-    pathLabel: pathParts.join(' › '),
-    parent: category.parent
-      ? {
-          id: category.parent.id,
-          name: category.parent.name,
-          nodeRole: category.parent.nodeRole as CategoryNodeRole,
-        }
-      : null,
-    childEntities: category.children.map((child) => ({
-      id: child.id,
-      name: child.name,
+    canonicalId: group?.canonicalId ?? category.id,
+    mergedIds: group?.mergedIds ?? [category.id],
+  }
+}
+
+export async function getEntityCategoryById(categoryId: string) {
+  const seed = await prisma.category.findUnique({
+    where: { id: categoryId },
+    select: { id: true, name: true, nodeRole: true, createdAt: true },
+  })
+
+  if (!seed || !isEntityNodeRole(seed.nodeRole as CategoryNodeRole)) {
+    return null
+  }
+
+  const peers = await prisma.category.findMany({
+    where: { nodeRole: seed.nodeRole },
+    select: { id: true, name: true, nodeRole: true, createdAt: true },
+  })
+  const key = entityMergeKey(seed.name, seed.nodeRole)
+  const matched = peers.filter(
+    (peer) => entityMergeKey(peer.name, peer.nodeRole) === key,
+  )
+  const mergedIds = matched.map((peer) => peer.id)
+  const canonicalId = pickCanonicalEntityId(matched)
+
+  const [canonical, peerChildren] = await Promise.all([
+    prisma.category.findUnique({
+      where: { id: canonicalId },
+      include: {
+        parent: {
+          select: { id: true, name: true, nodeRole: true },
+        },
+      },
+    }),
+    prisma.category.findMany({
+      where: {
+        parentId: { in: mergedIds },
+        nodeRole: { in: [...ENTITY_NODE_ROLES] },
+      },
+      select: { id: true, name: true, nodeRole: true, createdAt: true },
+      orderBy: { createdAt: 'asc' },
+    }),
+  ])
+
+  if (!canonical || !isEntityNodeRole(canonical.nodeRole as CategoryNodeRole)) {
+    return null
+  }
+
+  const childGroups = groupEntitiesByNameRole(
+    peerChildren.map((child) => ({
+      ...child,
       nodeRole: child.nodeRole as CategoryNodeRole,
     })),
+  )
+  const childEntities = childGroups
+    .map((group) => {
+      const child =
+        group.items.find((item) => item.id === group.canonicalId) ?? group.items[0]
+      return {
+        id: child.id,
+        name: child.name,
+        nodeRole: child.nodeRole,
+      }
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh-HK'))
+
+  const pathParts: string[] = []
+  if (canonical.parent?.name) pathParts.push(canonical.parent.name)
+  pathParts.push(canonical.name)
+
+  return {
+    id: canonical.id,
+    name: canonical.name,
+    nodeRole: canonical.nodeRole as CategoryNodeRole,
+    parentId: canonical.parentId,
+    pathLabel: pathParts.join(' › '),
+    mergedCategoryIds: [...mergedIds].sort((a, b) => a.localeCompare(b)),
+    parent: canonical.parent
+      ? {
+          id: canonical.parent.id,
+          name: canonical.parent.name,
+          nodeRole: canonical.parent.nodeRole as CategoryNodeRole,
+        }
+      : null,
+    childEntities,
   }
 }
 

@@ -32,6 +32,11 @@ export default async function EntityHubPage({ params }: PageProps) {
     notFound()
   }
 
+  // Keep hub URLs on the canonical merged category id.
+  if (entity.id !== categoryId) {
+    redirect(`/entities/${entity.id}`)
+  }
+
   return (
     <div className="min-h-screen bg-[#F2F2F7] py-4">
       <EntityHubClient locale={locale} entity={entity} aggregates={aggregates} />
