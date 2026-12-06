@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { getReportRecords, getReportActivities, getReportContracts, ReportFilter } from '../actions/report'
 import { requestModifyRecord } from '../actions/modify'
 import { deleteRecord } from '../actions/record'
@@ -211,6 +211,7 @@ export default function ReportClient({ categories, users, pools, locale }: Props
   const [loading, setLoading] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [fontBase64, setFontBase64] = useState<string | null>(null)
+  const hubDeepLinkBootstrapped = useRef(false)
 
   const [editingRecord, setEditingRecord] = useState<any>(null)
   const [selectedRecord, setSelectedRecord] = useState<any>(null)
@@ -377,6 +378,48 @@ export default function ReportClient({ categories, users, pools, locale }: Props
     alert(res.error)
     setLoading(false)
   }
+
+  // Entity Hub deep-link: /report?categoryId=…&open=recordId
+  useEffect(() => {
+    if (typeof window === 'undefined' || hubDeepLinkBootstrapped.current) return
+    hubDeepLinkBootstrapped.current = true
+
+    const params = new URLSearchParams(window.location.search)
+    const cat = params.get('categoryId') || ''
+    const openId = params.get('open')
+    if (!cat && !openId) return
+
+    if (cat) setCategoryId(cat)
+
+    let cancelled = false
+    ;(async () => {
+      setLoading(true)
+      try {
+        const filter: ReportFilter = { status: 'APPROVED', sortBy: 'date', sortDir: 'desc' }
+        if (cat) filter.categoryId = cat
+        const rows = await getReportRecords(filter)
+        if (cancelled) return
+        setRecords(rows)
+        if (openId) {
+          const match = rows.find((row) => row.id === openId)
+          if (match) setSelectedRecord(match)
+          const url = new URL(window.location.href)
+          if (url.searchParams.has('open')) {
+            url.searchParams.delete('open')
+            window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+          }
+        }
+      } catch (err) {
+        console.error(err)
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     const loadFont = async () => {
