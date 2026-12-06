@@ -48,7 +48,11 @@ export async function login(account: string, password: string, isAdminLogin: boo
       .setExpirationTime('24h')
       .sign(JWT_SECRET)
     ;(await cookies()).set('session_token', token, {
-      httpOnly: true, path: '/', secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24,
+      httpOnly: true,
+      path: '/',
+      secure: process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE === '1',
+      sameSite: 'lax',
+      maxAge: 60 * 60 * 24,
     })
     return {
       success: true,
@@ -167,12 +171,13 @@ async function performLogin(user: { id: string; roleName: string; isAdmin: boole
 
   // 设置 HttpOnly Cookie
   const cookieStore = await cookies()
-  cookieStore.set('session_token', token, { 
-    httpOnly: true, 
+  cookieStore.set('session_token', token, {
+    httpOnly: true,
     path: '/',
-    secure: process.env.NODE_ENV === 'production',
+    // Prefer Secure whenever we are not clearly on plain HTTP (Railway / HTTPS proxies).
+    secure: process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE === '1',
     sameSite: 'lax',
-    maxAge: 60 * 60 * 24 // 24 hours
+    maxAge: 60 * 60 * 24, // 24 hours
   })
 
   // 兼容前端代码可能直接读 cookie（如果有的话，但目前最好全走 getSession）
