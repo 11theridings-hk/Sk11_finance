@@ -362,6 +362,7 @@ export default function EntityHubClient({
             entityId={entity.id}
             canView={aggregates.canViewRecords}
             rows={filteredRecords}
+            filteredEmpty={Boolean(normalizedKeyword) && filteredRecords.length === 0}
           />
         )}
         {activeTab === 'contracts' && (
@@ -370,6 +371,7 @@ export default function EntityHubClient({
             t={t}
             canView={aggregates.canViewContracts}
             rows={filteredContracts}
+            filteredEmpty={Boolean(normalizedKeyword) && filteredContracts.length === 0}
           />
         )}
         {activeTab === 'matters' && (
@@ -378,6 +380,7 @@ export default function EntityHubClient({
             t={t}
             canView={aggregates.canViewActivities}
             rows={filteredActivities}
+            filteredEmpty={Boolean(normalizedKeyword) && filteredActivities.length === 0}
           />
         )}
         {activeTab === 'documents' && (
@@ -389,6 +392,10 @@ export default function EntityHubClient({
             canUpload={aggregates.canUploadDocuments}
             canDelete={aggregates.canDeleteDocuments}
             rows={filteredDocuments}
+            filteredEmpty={
+              (Boolean(normalizedKeyword) || docKindFilter !== 'ALL') &&
+              filteredDocuments.length === 0
+            }
           />
         )}
         {activeTab === 'contacts' && (
@@ -400,6 +407,10 @@ export default function EntityHubClient({
             canWrite={aggregates.canWriteContacts}
             canDelete={aggregates.canDeleteContacts}
             rows={filteredContacts}
+            filteredEmpty={
+              (Boolean(normalizedKeyword) || roleKindFilter !== 'ALL') &&
+              filteredContacts.length === 0
+            }
           />
         )}
       </div>
@@ -421,15 +432,23 @@ function AccountsPanel({
   entityId,
   canView,
   rows,
+  filteredEmpty,
 }: {
   locale: Locale
   t: ReturnType<typeof createTranslator>
   entityId: string
   canView: boolean
   rows: EntityHubRecordItem[]
+  filteredEmpty: boolean
 }) {
   if (!canView) return <EmptyState message={t('entityNoPermissionRecords')} />
-  if (rows.length === 0) return <EmptyState message={t('entityNoRecords')} />
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        message={filteredEmpty ? t('entityHubSearchNoResults') : t('entityNoRecords')}
+      />
+    )
+  }
 
   return (
     <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
@@ -480,14 +499,22 @@ function ContractsPanel({
   t,
   canView,
   rows,
+  filteredEmpty,
 }: {
   locale: Locale
   t: ReturnType<typeof createTranslator>
   canView: boolean
   rows: EntityHubContractItem[]
+  filteredEmpty: boolean
 }) {
   if (!canView) return <EmptyState message={t('entityNoPermissionContracts')} />
-  if (rows.length === 0) return <EmptyState message={t('entityNoContracts')} />
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        message={filteredEmpty ? t('entityHubSearchNoResults') : t('entityNoContracts')}
+      />
+    )
+  }
 
   return (
     <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
@@ -533,14 +560,22 @@ function MattersPanel({
   t,
   canView,
   rows,
+  filteredEmpty,
 }: {
   locale: Locale
   t: ReturnType<typeof createTranslator>
   canView: boolean
   rows: EntityHubActivityItem[]
+  filteredEmpty: boolean
 }) {
   if (!canView) return <EmptyState message={t('entityNoPermissionMatters')} />
-  if (rows.length === 0) return <EmptyState message={t('entityNoMatters')} />
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        message={filteredEmpty ? t('entityHubSearchNoResults') : t('entityNoMatters')}
+      />
+    )
+  }
 
   return (
     <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
@@ -586,6 +621,7 @@ function DocumentsPanel({
   canUpload,
   canDelete,
   rows,
+  filteredEmpty,
 }: {
   locale: Locale
   t: ReturnType<typeof createTranslator>
@@ -594,6 +630,7 @@ function DocumentsPanel({
   canUpload: boolean
   canDelete: boolean
   rows: EntityHubDocumentItem[]
+  filteredEmpty: boolean
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -767,7 +804,9 @@ function DocumentsPanel({
       )}
 
       {rows.length === 0 ? (
-        <EmptyState message={t('entityNoDocuments')} />
+        <EmptyState
+          message={filteredEmpty ? t('entityHubSearchNoResults') : t('entityNoDocuments')}
+        />
       ) : (
         <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
           <ul className="divide-y divide-gray-100">
@@ -831,6 +870,7 @@ function ContactsPanel({
   canWrite,
   canDelete,
   rows,
+  filteredEmpty,
 }: {
   locale: Locale
   t: ReturnType<typeof createTranslator>
@@ -839,6 +879,7 @@ function ContactsPanel({
   canWrite: boolean
   canDelete: boolean
   rows: EntityHubContactItem[]
+  filteredEmpty: boolean
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -1032,7 +1073,9 @@ function ContactsPanel({
       )}
 
       {rows.length === 0 ? (
-        <EmptyState message={t('entityNoContacts')} />
+        <EmptyState
+          message={filteredEmpty ? t('entityHubSearchNoResults') : t('entityNoContacts')}
+        />
       ) : (
         <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
           <ul className="divide-y divide-gray-100">

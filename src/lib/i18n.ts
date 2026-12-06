@@ -366,6 +366,8 @@ const messages = {
     saveFailed: '儲存失敗',
     entitiesTitle: '公司／個人／物業／資產',
     entitiesEmpty: '尚未標記任何公司、個人、物業、設備、車輛或遊艇。請到管理後台設定分類節點角色。',
+    entitiesSearchPlaceholder: '搜尋公司／物業／資產名稱…',
+    entitiesSearchNoResults: '沒有符合的實體',
     entityHub: '實體 Hub',
     entityTabAccounts: '帳目',
     entityTabContracts: '合約',
@@ -376,6 +378,23 @@ const messages = {
     entityChildProperties: '下屬物業／資產',
     entitySubtreeHint: '聚合此實體（含收入／支出同名節點）及其 {count} 個分類（含子樹）的帳目、合約、事項、文件與聯絡人。',
     entityHubSearchPlaceholder: '搜尋此分頁…',
+    entityHubSearchNoResults: '此分頁沒有符合的結果',
+    entitySopToggle: '怎麼用實體 Hub？（短說明）',
+    entitySopRolesTitle: '節點角色',
+    entitySopRolesBody:
+      '在管理後台為分類選角色：公司／個人／物業／設備／車輛／遊艇會出現在實體一覽；科目（預設）不當 Hub。物業／車輛／遊艇掛公司或個人下；設備可掛物業（或公司／個人）。',
+    entitySopMergeTitle: '收入／支出同名合併',
+    entitySopMergeBody:
+      '收入樹與支出樹若顯示名稱相同且節點角色相同，會自動合成一個 Hub 入口；帳目、合約、事項、文件與聯絡人會一併聚合，無需手動合併。',
+    entitySopLookupTitle: '一家公司怎麼查齊',
+    entitySopLookupBody:
+      '打開該公司實體，用分頁切換帳目／合約／事項／文件／聯絡人；各分頁頂部可關鍵字搜尋。下屬物業／資產可從公司頁進入各自 Hub。',
+    entitySopGovTitle: '政府信上傳',
+    entitySopGovBody:
+      '進入公司或物業 Hub →「文件」→ 類型選「政府／牌照信」→ 上傳。無需先建帳目。',
+    entitySopContactTitle: '聯絡人怎麼掛',
+    entitySopContactBody:
+      '維修／保養聯絡人掛物業；牌照／續期代理掛遊艇；核數師／律師行掛公司。在對應 Hub 的「聯絡人」分頁新增即可。',
     entityOpenInReport: '在報表打開',
     entityOpenInContracts: '在合約打開',
     entityOpenInMatters: '在事項打開',
@@ -1239,6 +1258,8 @@ const messages = {
     saveFailed: 'Save failed',
     entitiesTitle: 'Companies / Persons / Properties / Assets',
     entitiesEmpty: 'No company, person, property, equipment, vehicle, or yacht marked yet. Set a category node role in Admin.',
+    entitiesSearchPlaceholder: 'Search companies / properties / assets…',
+    entitiesSearchNoResults: 'No matching entities',
     entityHub: 'Entity Hub',
     entityTabAccounts: 'Accounts',
     entityTabContracts: 'Contracts',
@@ -1249,6 +1270,23 @@ const messages = {
     entityChildProperties: 'Child properties / assets',
     entitySubtreeHint: 'Aggregates accounts, contracts, matters, documents, and contacts for this entity (including same-name income/expense nodes) and its {count} categories (subtree).',
     entityHubSearchPlaceholder: 'Search this tab…',
+    entityHubSearchNoResults: 'No matches in this tab',
+    entitySopToggle: 'How to use Entity Hub (short guide)',
+    entitySopRolesTitle: 'Node roles',
+    entitySopRolesBody:
+      'In Admin, set a category role: company / person / property / equipment / vehicle / yacht appear in Entities; ledger (default) stays off the Hub. Assets sit under a company or person; equipment may sit under a property (or company / person).',
+    entitySopMergeTitle: 'Income / expense same-name merge',
+    entitySopMergeBody:
+      'If income and expense trees share the same display name and node role, they auto-merge into one Hub entry. Accounts, contracts, matters, documents, and contacts are aggregated together — no manual merge.',
+    entitySopLookupTitle: 'How to review one company',
+    entitySopLookupBody:
+      'Open the company entity, switch tabs for accounts / contracts / matters / documents / contacts, and use the keyword search on each tab. Child properties / assets open their own hubs from the company page.',
+    entitySopGovTitle: 'Upload a government letter',
+    entitySopGovBody:
+      'Open the company or property Hub → Documents → choose Government / licence letter → upload. No ledger entry required first.',
+    entitySopContactTitle: 'Where contacts belong',
+    entitySopContactBody:
+      'Hang maintenance contacts on the property; licence / renewal agents on the yacht; auditors / law firms on the company. Add them in that Hub’s Contacts tab.',
     entityOpenInReport: 'Open in report',
     entityOpenInContracts: 'Open in contracts',
     entityOpenInMatters: 'Open in matters',

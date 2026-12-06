@@ -67,6 +67,11 @@ export default function TopNav({
 
   primaryNavItems.push({ name: t('privateLedger'), href: '/private-ledger' })
 
+  // Keep Entities on the main bar (not buried under More) so company/property hubs are easy to find.
+  if (session) {
+    primaryNavItems.push({ name: t('entities'), href: '/entities' })
+  }
+
   if (pluginFlags.matters) {
     primaryNavItems.push({ name: t('activities'), href: '/activities', count: activityReminderCount })
   }
@@ -80,10 +85,6 @@ export default function TopNav({
   }
 
   const secondaryNavItems: NavItem[] = []
-
-  if (session) {
-    secondaryNavItems.push({ name: t('entities'), href: '/entities' })
-  }
 
   if (session?.isAdmin) {
     secondaryNavItems.push({ name: t('review'), href: '/review', count: pendingCount })
