@@ -47,6 +47,7 @@ model User {
   recurringTemplates RecurringTemplate[] @relation("UserRecurringTemplates")
   recurringInstances RecurringInstance[] @relation("UserRecurringInstances")
   whatsappBindings   WhatsAppBinding[]   @relation("UserWhatsAppBindings")
+  documents          Document[]          @relation("UserDocuments")
 }
 
 enum CategoryNodeRole {
@@ -84,6 +85,7 @@ model Category {
   subActivities  Activity[]   @relation("SubCategoryActivities")
   thirdActivities Activity[]  @relation("ThirdCategoryActivities")
   attachments    Attachment[] @relation("CategoryAttachments")
+  documents      Document[]   @relation("CategoryDocuments")
   recurringTemplates RecurringTemplate[] @relation("CategoryRecurringTemplates")
   subRecurringTemplates RecurringTemplate[] @relation("SubCategoryRecurringTemplates")
   thirdRecurringTemplates RecurringTemplate[] @relation("ThirdCategoryRecurringTemplates")
@@ -194,6 +196,7 @@ model Contract {
   thirdCategory Category?    @relation("ThirdCategoryContracts", fields: [thirdCategoryId], references: [id])
   pool          CapitalPool? @relation("CapitalPoolContracts", fields: [poolId], references: [id])
   attachments   Attachment[] @relation("ContractAttachments")
+  documents     Document[]   @relation("ContractDocuments")
   memos         Memo[]       @relation("ContractMemos")
 }
 
@@ -255,6 +258,39 @@ model Attachment {
   recurringInstance RecurringInstance? @relation("RecurringInstanceAttachments", fields: [recurringInstanceId], references: [id])
 
   @@index([payrollPdfId])
+}
+
+enum DocumentKind {
+  AUDIT
+  GOV
+  ADMIN
+  LICENSE
+  CONTRACT_COPY
+  OTHER
+}
+
+/// Independent entity document library (not ledger Attachment vouchers).
+model Document {
+  id          String       @id @default(uuid())
+  title       String?
+  docKind     DocumentKind @default(OTHER)
+  categoryId  String // entity anchor (company / property / asset node)
+  fileUrl     String // data URL (same strategy as Attachment; object storage is P1)
+  size        Int
+  note        String?
+  effectiveTo DateTime?
+  contractId  String?
+  uploaderId  String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  category Category  @relation("CategoryDocuments", fields: [categoryId], references: [id])
+  uploader User      @relation("UserDocuments", fields: [uploaderId], references: [id])
+  contract Contract? @relation("ContractDocuments", fields: [contractId], references: [id])
+
+  @@index([categoryId, docKind])
+  @@index([uploaderId])
+  @@index([contractId])
 }
 
 model Memo {

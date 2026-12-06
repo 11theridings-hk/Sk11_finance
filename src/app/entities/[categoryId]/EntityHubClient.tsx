@@ -1,9 +1,23 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { createTranslator, formatCurrency, type Locale } from '@/lib/i18n'
 import type { CategoryNodeRole } from '@/lib/categoryNodeRole'
+import {
+  MAX_PDF_PAGES,
+  openAttachment,
+  prepareAttachments,
+  type ClientAttachment,
+} from '@/lib/image'
+import {
+  DOCUMENT_KINDS,
+  createDocument,
+  deleteDocument,
+  type DocumentKindValue,
+  type EntityHubDocumentItem,
+} from '@/app/actions/document'
 import type {
   EntityHubActivityItem,
   EntityHubAggregates,
@@ -44,6 +58,30 @@ function statusLabel(t: ReturnType<typeof createTranslator>, status: string) {
   return t('approvedStored')
 }
 
+function docKindLabel(t: ReturnType<typeof createTranslator>, kind: DocumentKindValue) {
+  switch (kind) {
+    case 'AUDIT':
+      return t('docKindAudit')
+    case 'GOV':
+      return t('docKindGov')
+    case 'ADMIN':
+      return t('docKindAdmin')
+    case 'LICENSE':
+      return t('docKindLicense')
+    case 'CONTRACT_COPY':
+      return t('docKindContractCopy')
+    default:
+      return t('docKindOther')
+  }
+}
+
+function formatFileSize(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 export default function EntityHubClient({
   locale,
   entity,
@@ -56,12 +94,13 @@ export default function EntityHubClient({
   const t = createTranslator(locale)
   const [activeTab, setActiveTab] = useState<HubTab>('accounts')
   const [keyword, setKeyword] = useState('')
+  const [docKindFilter, setDocKindFilter] = useState<'ALL' | DocumentKindValue>('ALL')
 
   const tabs: { id: HubTab; label: string; count?: number }[] = [
     { id: 'accounts', label: t('entityTabAccounts'), count: aggregates.records.length },
     { id: 'contracts', label: t('entityTabContracts'), count: aggregates.contracts.length },
     { id: 'matters', label: t('entityTabMatters'), count: aggregates.activities.length },
-    { id: 'documents', label: t('entityTabDocuments') },
+    { id: 'documents', label: t('entityTabDocuments'), count: aggregates.documents.length },
     { id: 'contacts', label: t('entityTabContacts') },
   ]
 
@@ -120,7 +159,24 @@ export default function EntityHubClient({
     )
   }, [aggregates.activities, normalizedKeyword])
 
-  const showSearch = activeTab === 'accounts' || activeTab === 'contracts' || activeTab === 'matters'
+  const filteredDocuments = useMemo(() => {
+    let rows = aggregates.documents
+    if (docKindFilter !== 'ALL') {
+      rows = rows.filter((row) => row.docKind === docKindFilter)
+    }
+    if (!normalizedKeyword) return rows
+    return rows.filter((row) =>
+      [row.title, row.note, row.categoryName, row.uploaderName, row.docKind]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(normalizedKeyword)),
+    )
+  }, [aggregates.documents, docKindFilter, normalizedKeyword])
+
+  const showSearch =
+    activeTab === 'accounts' ||
+    activeTab === 'contracts' ||
+    activeTab === 'matters' ||
+    activeTab === 'documents'
 
   return (
     <div>
@@ -189,13 +245,34 @@ export default function EntityHubClient({
 
       {showSearch && (
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <input
-            type="search"
-            value={keyword}
-            onChange={(event) => setKeyword(event.target.value)}
-            placeholder={t('entityHubSearchPlaceholder')}
-            className="w-full rounded-2xl border border-gray-200 bg-white px-4 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 sm:max-w-md"
-          />
+          <div className="flex w-full flex-col gap-3 sm:max-w-xl sm:flex-row sm:items-center">
+            <input
+              type="search"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              placeholder={t('entityHubSearchPlaceholder')}
+              className="w-full rounded-2xl border border-gray-200 bg-white px-4 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2"
+            />
+            {activeTab === 'documents' && (
+              <label className="flex shrink-0 items-center gap-2 text-sm text-gray-600">
+                <span className="whitespace-nowrap">{t('entityDocKindFilter')}</span>
+                <select
+                  value={docKindFilter}
+                  onChange={(event) =>
+                    setDocKindFilter(event.target.value as 'ALL' | DocumentKindValue)
+                  }
+                  className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2"
+                >
+                  <option value="ALL">{t('entityDocKindAll')}</option>
+                  {DOCUMENT_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {docKindLabel(t, kind)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
           {activeTab === 'accounts' && aggregates.canViewRecords && (
             <Link
               href={`/report?categoryId=${encodeURIComponent(entity.id)}`}
@@ -243,7 +320,18 @@ export default function EntityHubClient({
             rows={filteredActivities}
           />
         )}
-        {(activeTab === 'documents' || activeTab === 'contacts') && (
+        {activeTab === 'documents' && (
+          <DocumentsPanel
+            locale={locale}
+            t={t}
+            entityId={entity.id}
+            canView={aggregates.canViewDocuments}
+            canUpload={aggregates.canUploadDocuments}
+            canDelete={aggregates.canDeleteDocuments}
+            rows={filteredDocuments}
+          />
+        )}
+        {activeTab === 'contacts' && (
           <div className="rounded-3xl border border-gray-100 bg-white px-5 py-10 text-center text-sm text-gray-500">
             {t('entityTabPlaceholder')}
           </div>
@@ -420,6 +508,251 @@ function MattersPanel({
           </li>
         ))}
       </ul>
+    </div>
+  )
+}
+
+function DocumentsPanel({
+  locale,
+  t,
+  entityId,
+  canView,
+  canUpload,
+  canDelete,
+  rows,
+}: {
+  locale: Locale
+  t: ReturnType<typeof createTranslator>
+  entityId: string
+  canView: boolean
+  canUpload: boolean
+  canDelete: boolean
+  rows: EntityHubDocumentItem[]
+}) {
+  const router = useRouter()
+  const [pending, startTransition] = useTransition()
+  const [title, setTitle] = useState('')
+  const [docKind, setDocKind] = useState<DocumentKindValue>('OTHER')
+  const [note, setNote] = useState('')
+  const [files, setFiles] = useState<ClientAttachment[]>([])
+  const [preparing, setPreparing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+
+  if (!canView) return <EmptyState message={t('entityNoPermissionDocuments')} />
+
+  async function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    setError(null)
+    setMessage(null)
+    setPreparing(true)
+    try {
+      const result = await prepareAttachments(file)
+      const prepared = result.attachments
+      if (result.truncated) {
+        setMessage(
+          t('pdfPagesTruncated')
+            .replace('{{total}}', String(result.totalPages))
+            .replace('{{max}}', String(MAX_PDF_PAGES)),
+        )
+      }
+      setFiles(prepared)
+      if (!title.trim()) {
+        const base = file.name.replace(/\.[^.]+$/, '').trim()
+        if (base) setTitle(base)
+      }
+    } catch (err: any) {
+      setFiles([])
+      setError(err?.message || t('ocrInvalidImage'))
+    } finally {
+      setPreparing(false)
+    }
+  }
+
+  function handleUpload() {
+    if (!canUpload || files.length === 0) {
+      setError(t('documentFileRequired'))
+      return
+    }
+
+    setError(null)
+    setMessage(null)
+    startTransition(async () => {
+      let uploaded = 0
+      for (const file of files) {
+        const result = await createDocument({
+          categoryId: entityId,
+          title: title.trim() || null,
+          docKind,
+          note: note.trim() || null,
+          file: { url: file.url, size: file.size, note: file.note },
+        })
+        if (!result.success) {
+          setError(result.error || t('saveFailed'))
+          router.refresh()
+          return
+        }
+        uploaded += 1
+      }
+      setFiles([])
+      setNote('')
+      setTitle('')
+      setDocKind('OTHER')
+      setMessage(
+        uploaded > 1
+          ? `${t('documentUploaded')} (${uploaded})`
+          : t('documentUploaded'),
+      )
+      router.refresh()
+    })
+  }
+
+  function handleDelete(documentId: string) {
+    if (!canDelete) return
+    if (!window.confirm(t('deleteDocumentConfirm'))) return
+
+    setError(null)
+    setMessage(null)
+    startTransition(async () => {
+      const result = await deleteDocument(documentId)
+      if (!result.success) {
+        setError(result.error || t('saveFailed'))
+        return
+      }
+      router.refresh()
+    })
+  }
+
+  const busy = pending || preparing
+
+  return (
+    <div className="space-y-4">
+      {canUpload && (
+        <div className="rounded-3xl border border-gray-100 bg-white px-5 py-4">
+          <div className="mb-3 text-sm font-semibold text-gray-900">{t('entityUploadDocument')}</div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('documentTitle')}</span>
+              <input
+                type="text"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder={t('documentTitlePlaceholder')}
+                disabled={busy}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('entityDocKindFilter')}</span>
+              <select
+                value={docKind}
+                onChange={(event) => setDocKind(event.target.value as DocumentKindValue)}
+                disabled={busy}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              >
+                {DOCUMENT_KINDS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {docKindLabel(t, kind)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm text-gray-600 sm:col-span-2">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('documentNote')}</span>
+              <input
+                type="text"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                disabled={busy}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <div className="sm:col-span-2">
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                disabled={busy}
+                onChange={handleFileChange}
+                className="w-full text-sm text-gray-600 file:mr-4 file:rounded-xl file:border-0 file:bg-[#007AFF]/10 file:px-5 file:py-2.5 file:text-sm file:font-semibold file:text-[#007AFF] disabled:opacity-60"
+              />
+              {files.length > 0 && (
+                <p className="mt-2 text-xs text-[#34C759]">
+                  {files.length} · {formatFileSize(files.reduce((sum, item) => sum + item.size, 0))}
+                </p>
+              )}
+            </div>
+          </div>
+          {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
+          {message ? <p className="mt-3 text-sm text-[#34C759]">{message}</p> : null}
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={handleUpload}
+              disabled={busy || files.length === 0}
+              className="rounded-xl bg-[#007AFF] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#0066D6] disabled:opacity-50"
+            >
+              {busy ? t('documentUploading') : t('entityUploadDocument')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {rows.length === 0 ? (
+        <EmptyState message={t('entityNoDocuments')} />
+      ) : (
+        <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
+          <ul className="divide-y divide-gray-100">
+            {rows.map((row) => (
+              <li
+                key={row.id}
+                className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-gray-900">
+                      {row.title?.trim() || t('entityTabDocuments')}
+                    </span>
+                    <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                      {docKindLabel(t, row.docKind)}
+                    </span>
+                  </div>
+                  <div className="mt-1 truncate text-xs text-gray-500">
+                    {formatShortDate(row.createdAt, locale)}
+                    {row.categoryName ? ` · ${row.categoryName}` : ''}
+                    {row.uploaderName ? ` · ${row.uploaderName}` : ''}
+                    {` · ${formatFileSize(row.size)}`}
+                  </div>
+                  {row.note?.trim() ? (
+                    <div className="mt-0.5 truncate text-xs text-gray-400">{row.note}</div>
+                  ) : null}
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => openAttachment(row.fileUrl)}
+                    className="text-xs font-semibold text-[#007AFF] hover:text-[#0066CC]"
+                  >
+                    {t('documentOpenFile')}
+                  </button>
+                  {canDelete && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleDelete(row.id)}
+                      className="text-xs font-semibold text-rose-600 hover:text-rose-700 disabled:opacity-50"
+                    >
+                      {t('deleteDocument')}
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }
