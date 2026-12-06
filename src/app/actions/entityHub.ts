@@ -13,6 +13,11 @@ import { getEntityMergeGroup, resolveEntityCategoryFields } from './category'
 import { createRecord } from './record'
 import { createContract } from './contract'
 import { createActivity } from './activity'
+import {
+  convertRecurringInstanceToRecord,
+  createRecurringTemplate,
+} from './recurring'
+import { getPluginFlags } from './settings'
 import { getCurrentLocale } from '@/lib/locale'
 import { createTranslator } from '@/lib/i18n'
 import {
@@ -83,6 +88,22 @@ export type EntityHubActivityItem = {
   userName: string | null
 }
 
+export type EntityHubRecurringItem = {
+  id: string
+  type: string
+  title: string
+  content: string | null
+  note: string | null
+  amount: number
+  intervalMonths: number
+  nextDueDate: string
+  reminderDays: number
+  categoryPath: string
+  poolName: string | null
+  openInstanceId: string | null
+  openAmount: number | null
+}
+
 export type { EntityHubDocumentItem, DocumentKindValue, EntityHubContactItem, ContactRoleKindValue }
 
 export type EntityHubAggregates = {
@@ -94,6 +115,7 @@ export type EntityHubAggregates = {
   activities: EntityHubActivityItem[]
   documents: EntityHubDocumentItem[]
   contacts: EntityHubContactItem[]
+  recurring: EntityHubRecurringItem[]
   canViewRecords: boolean
   canViewContracts: boolean
   canViewActivities: boolean
@@ -103,9 +125,11 @@ export type EntityHubAggregates = {
   canViewContacts: boolean
   canWriteContacts: boolean
   canDeleteContacts: boolean
+  canViewRecurring: boolean
   canCreateRecords: boolean
   canCreateContracts: boolean
   canCreateActivities: boolean
+  canCreateRecurring: boolean
 }
 
 export async function getEntityHubAggregates(
@@ -128,6 +152,7 @@ export async function getEntityHubAggregates(
   const subtreeIds = await getMergedCategorySubtreeIds(mergedCategoryIds)
   const taggedInSubtree = categorySubtreeWhere(subtreeIds)
 
+  const pluginFlags = await getPluginFlags()
   const canViewRecords = hasPublicLedgerAccess(session)
   const canViewContracts = Boolean(session.isAdmin)
   const canViewActivities = true
@@ -137,9 +162,11 @@ export async function getEntityHubAggregates(
   const canViewContacts = canViewEntityContacts(session)
   const canWriteContacts = canWriteEntityContacts(session)
   const canDeleteContacts = canDeleteEntityContacts(session)
+  const canViewRecurring = canViewRecords && pluginFlags.recurring
   const canCreateRecords = canViewRecords
   const canCreateContracts = canViewContracts
   const canCreateActivities = canViewActivities
+  const canCreateRecurring = canViewRecurring
 
   const empty: EntityHubAggregates = {
     rootCategoryId: canonicalId,
@@ -150,6 +177,7 @@ export async function getEntityHubAggregates(
     activities: [],
     documents: [],
     contacts: [],
+    recurring: [],
     canViewRecords,
     canViewContracts,
     canViewActivities,
@@ -159,83 +187,134 @@ export async function getEntityHubAggregates(
     canViewContacts,
     canWriteContacts,
     canDeleteContacts,
+    canViewRecurring,
     canCreateRecords,
     canCreateContracts,
     canCreateActivities,
+    canCreateRecurring,
   }
 
-  const [records, contracts, activities, documents, contacts] = await Promise.all([
-    canViewRecords
-      ? prisma.record.findMany({
-          where: {
-            ...taggedInSubtree,
-            ...(session.isAdmin ? {} : { status: 'APPROVED' }),
-          },
-          orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
-          take: HUB_LIST_LIMIT,
-          include: {
-            ...categoryNameSelect,
-            user: { select: { roleName: true } },
-          },
-        })
-      : Promise.resolve([]),
-    canViewContracts
-      ? prisma.contract.findMany({
-          where: taggedInSubtree,
-          orderBy: [{ expiryDate: 'asc' }, { createdAt: 'desc' }],
-          take: HUB_LIST_LIMIT,
-          include: {
-            ...categoryNameSelect,
-            pool: { select: { name: true } },
-          },
-        })
-      : Promise.resolve([]),
-    canViewActivities
-      ? prisma.activity.findMany({
-          where: {
-            AND: [
-              taggedInSubtree,
-              {
-                OR: [{ visibility: 'PUBLIC' }, { userId: session.userId }],
+  const [records, contracts, activities, documents, contacts, recurringTemplates] =
+    await Promise.all([
+      canViewRecords
+        ? prisma.record.findMany({
+            where: {
+              ...taggedInSubtree,
+              ...(session.isAdmin ? {} : { status: 'APPROVED' }),
+            },
+            orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+            take: HUB_LIST_LIMIT,
+            include: {
+              ...categoryNameSelect,
+              user: { select: { roleName: true } },
+            },
+          })
+        : Promise.resolve([]),
+      canViewContracts
+        ? prisma.contract.findMany({
+            where: taggedInSubtree,
+            orderBy: [{ expiryDate: 'asc' }, { createdAt: 'desc' }],
+            take: HUB_LIST_LIMIT,
+            include: {
+              ...categoryNameSelect,
+              pool: { select: { name: true } },
+            },
+          })
+        : Promise.resolve([]),
+      canViewActivities
+        ? prisma.activity.findMany({
+            where: {
+              AND: [
+                taggedInSubtree,
+                {
+                  OR: [{ visibility: 'PUBLIC' }, { userId: session.userId }],
+                },
+              ],
+            },
+            orderBy: [{ eventDate: 'asc' }, { createdAt: 'desc' }],
+            take: HUB_LIST_LIMIT,
+            include: {
+              ...categoryNameSelect,
+              user: { select: { roleName: true } },
+            },
+          })
+        : Promise.resolve([]),
+      canViewDocuments
+        ? prisma.document.findMany({
+            where: {
+              categoryId: { in: subtreeIds },
+              ...(session.isAdmin
+                ? {}
+                : { docKind: { in: [...MEMBER_VISIBLE_DOCUMENT_KINDS] } }),
+            },
+            orderBy: [{ createdAt: 'desc' }],
+            take: HUB_LIST_LIMIT,
+            include: {
+              category: { select: { name: true } },
+              uploader: { select: { roleName: true } },
+            },
+          })
+        : Promise.resolve([]),
+      canViewContacts
+        ? prisma.contact.findMany({
+            where: { categoryId: { in: subtreeIds } },
+            orderBy: [{ name: 'asc' }, { createdAt: 'desc' }],
+            take: HUB_LIST_LIMIT,
+            include: {
+              category: { select: { name: true } },
+              creator: { select: { roleName: true } },
+            },
+          })
+        : Promise.resolve([]),
+      canViewRecurring
+        ? prisma.recurringTemplate.findMany({
+            where: taggedInSubtree,
+            orderBy: [{ nextDueDate: 'asc' }, { createdAt: 'desc' }],
+            take: HUB_LIST_LIMIT,
+            include: {
+              ...categoryNameSelect,
+              pool: { select: { name: true } },
+              instances: {
+                where: { status: 'OPEN' },
+                orderBy: { dueDate: 'asc' },
+                take: 1,
               },
-            ],
+            },
+          })
+        : Promise.resolve([]),
+    ])
+
+  let hubRecurring = recurringTemplates
+  if (canViewRecurring && recurringTemplates.length > 0) {
+    const missingOpen = recurringTemplates.filter((row) => row.instances.length === 0)
+    if (missingOpen.length > 0) {
+      await Promise.all(
+        missingOpen.map((template) =>
+          ensureHubOpenInstance({
+            id: template.id,
+            nextDueDate: template.nextDueDate,
+            amount: template.amount,
+            content: template.content,
+            note: template.note,
+            userId: template.userId,
+          }),
+        ),
+      )
+      hubRecurring = await prisma.recurringTemplate.findMany({
+        where: { id: { in: recurringTemplates.map((row) => row.id) } },
+        orderBy: [{ nextDueDate: 'asc' }, { createdAt: 'desc' }],
+        include: {
+          ...categoryNameSelect,
+          pool: { select: { name: true } },
+          instances: {
+            where: { status: 'OPEN' },
+            orderBy: { dueDate: 'asc' },
+            take: 1,
           },
-          orderBy: [{ eventDate: 'asc' }, { createdAt: 'desc' }],
-          take: HUB_LIST_LIMIT,
-          include: {
-            ...categoryNameSelect,
-            user: { select: { roleName: true } },
-          },
-        })
-      : Promise.resolve([]),
-    canViewDocuments
-      ? prisma.document.findMany({
-          where: {
-            categoryId: { in: subtreeIds },
-            ...(session.isAdmin
-              ? {}
-              : { docKind: { in: [...MEMBER_VISIBLE_DOCUMENT_KINDS] } }),
-          },
-          orderBy: [{ createdAt: 'desc' }],
-          take: HUB_LIST_LIMIT,
-          include: {
-            category: { select: { name: true } },
-            uploader: { select: { roleName: true } },
-          },
-        })
-      : Promise.resolve([]),
-    canViewContacts
-      ? prisma.contact.findMany({
-          where: { categoryId: { in: subtreeIds } },
-          orderBy: [{ name: 'asc' }, { createdAt: 'desc' }],
-          take: HUB_LIST_LIMIT,
-          include: {
-            category: { select: { name: true } },
-            creator: { select: { roleName: true } },
-          },
-        })
-      : Promise.resolve([]),
-  ])
+        },
+      })
+    }
+  }
 
   return {
     ...empty,
@@ -297,6 +376,24 @@ export async function getEntityHubAggregates(
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     })),
+    recurring: hubRecurring.map((row) => {
+      const open = row.instances[0]
+      return {
+        id: row.id,
+        type: row.type,
+        title: row.title,
+        content: open?.content ?? row.content,
+        note: open?.note ?? row.note,
+        amount: row.amount,
+        intervalMonths: row.intervalMonths,
+        nextDueDate: row.nextDueDate.toISOString(),
+        reminderDays: row.reminderDays,
+        categoryPath: categoryPathLabel(row),
+        poolName: row.pool?.name ?? null,
+        openInstanceId: open?.id ?? null,
+        openAmount: open?.amount ?? null,
+      }
+    }),
   }
 }
 
@@ -305,6 +402,41 @@ function revalidateEntityHubPaths(mergedIds: string[]) {
   for (const id of mergedIds) {
     revalidatePath(`/entities/${id}`)
   }
+}
+
+async function ensureHubOpenInstance(template: {
+  id: string
+  nextDueDate: Date
+  amount: number
+  content: string | null
+  note: string | null
+  userId: string
+}) {
+  const dueDate = new Date(
+    template.nextDueDate.getFullYear(),
+    template.nextDueDate.getMonth(),
+    template.nextDueDate.getDate(),
+  )
+  const existing = await prisma.recurringInstance.findUnique({
+    where: {
+      templateId_dueDate: {
+        templateId: template.id,
+        dueDate,
+      },
+    },
+  })
+  if (existing) return existing
+  return prisma.recurringInstance.create({
+    data: {
+      templateId: template.id,
+      userId: template.userId,
+      dueDate,
+      amount: template.amount,
+      content: template.content,
+      note: template.note,
+      status: 'OPEN',
+    },
+  })
 }
 
 export async function createEntityHubRecord(
@@ -472,6 +604,111 @@ export async function createEntityHubActivity(
     }
 
     revalidateEntityHubPaths(fields.mergedIds)
+    return { success: true as const }
+  } catch (error: any) {
+    return { success: false as const, error: error?.message || t('saveFailed') }
+  }
+}
+
+export async function createEntityHubRecurring(
+  entityCategoryId: string,
+  data: {
+    type: 'INCOME' | 'EXPENSE'
+    title: string
+    content?: string
+    note?: string
+    amount: number
+    intervalMonths: number
+    nextDueDate: string
+    reminderDays?: number
+    poolId: string
+  },
+) {
+  const locale = await getCurrentLocale()
+  const t = createTranslator(locale)
+
+  try {
+    const session = await getSession()
+    if (!session) throw new Error(t('notLoggedIn'))
+    if (!hasPublicLedgerAccess(session)) throw new Error(t('unauthorized'))
+
+    const flags = await getPluginFlags()
+    if (!flags.recurring) throw new Error(t('pluginDisabled'))
+
+    if (!data.title?.trim()) throw new Error(t('fillRequiredFields'))
+    if (!data.poolId?.trim()) throw new Error(t('selectPoolRequired'))
+    if (!Number.isFinite(data.amount) || data.amount === 0) {
+      throw new Error(t('fillRequiredFields'))
+    }
+
+    const fields = await resolveEntityCategoryFields(entityCategoryId, data.type)
+    if (!fields) throw new Error(t('entityCategoryInvalid'))
+
+    const result = await createRecurringTemplate({
+      type: data.type,
+      title: data.title.trim(),
+      content: data.content?.trim() || undefined,
+      note: data.note?.trim() || undefined,
+      amount: Math.abs(data.amount),
+      intervalMonths: Math.max(1, Math.floor(data.intervalMonths || 1)),
+      nextDueDate: data.nextDueDate,
+      reminderDays: data.reminderDays ?? 15,
+      poolId: data.poolId,
+      categoryId: fields.categoryId,
+      subCategoryId: fields.subCategoryId,
+      thirdCategoryId: fields.thirdCategoryId,
+    })
+
+    if (!result.success) {
+      return { success: false as const, error: result.error || t('saveFailed') }
+    }
+
+    revalidateEntityHubPaths(fields.mergedIds)
+    return { success: true as const }
+  } catch (error: any) {
+    return { success: false as const, error: error?.message || t('saveFailed') }
+  }
+}
+
+/** Convert open recurring period → public ledger; stay on Hub after refresh. */
+export async function convertEntityHubRecurring(
+  entityCategoryId: string,
+  data: {
+    instanceId: string
+    amount?: number
+    content?: string
+    note?: string
+    date?: string
+  },
+) {
+  const locale = await getCurrentLocale()
+  const t = createTranslator(locale)
+
+  try {
+    const session = await getSession()
+    if (!session) throw new Error(t('notLoggedIn'))
+    if (!hasPublicLedgerAccess(session)) throw new Error(t('unauthorized'))
+
+    const flags = await getPluginFlags()
+    if (!flags.recurring) throw new Error(t('pluginDisabled'))
+
+    const mergeGroup = await getEntityMergeGroup(entityCategoryId)
+    if (!mergeGroup) throw new Error(t('entityCategoryInvalid'))
+
+    const result = await convertRecurringInstanceToRecord({
+      instanceId: data.instanceId,
+      amount: data.amount,
+      content: data.content,
+      note: data.note,
+      date: data.date,
+    })
+
+    if (!result.success) {
+      return { success: false as const, error: result.error || t('saveFailed') }
+    }
+
+    revalidateEntityHubPaths(mergeGroup.mergedIds)
+    revalidatePath('/')
     return { success: true as const }
   } catch (error: any) {
     return { success: false as const, error: error?.message || t('saveFailed') }
