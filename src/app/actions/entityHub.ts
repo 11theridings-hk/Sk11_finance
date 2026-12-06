@@ -5,7 +5,14 @@ import { getSession } from './auth'
 import { hasPublicLedgerAccess } from '@/lib/access'
 import { isEntityNodeRole, type CategoryNodeRole } from '@/lib/categoryNodeRole'
 import { categorySubtreeWhere, getCategorySubtreeIds } from '@/lib/categorySubtree'
-import type { DocumentKindValue, EntityHubDocumentItem } from './document'
+import {
+  MEMBER_VISIBLE_DOCUMENT_KINDS,
+  canDeleteEntityDocuments,
+  canUploadEntityDocuments,
+  canViewEntityDocuments,
+  type DocumentKindValue,
+  type EntityHubDocumentItem,
+} from './document'
 
 const HUB_LIST_LIMIT = 100
 
@@ -95,9 +102,9 @@ export async function getEntityHubAggregates(
   const canViewRecords = hasPublicLedgerAccess(session)
   const canViewContracts = Boolean(session.isAdmin)
   const canViewActivities = true
-  const canViewDocuments = true
-  const canUploadDocuments = true
-  const canDeleteDocuments = Boolean(session.isAdmin)
+  const canViewDocuments = canViewEntityDocuments(session)
+  const canUploadDocuments = canUploadEntityDocuments(session)
+  const canDeleteDocuments = canDeleteEntityDocuments(session)
 
   const empty: EntityHubAggregates = {
     rootCategoryId: categoryId,
@@ -160,7 +167,12 @@ export async function getEntityHubAggregates(
       : Promise.resolve([]),
     canViewDocuments
       ? prisma.document.findMany({
-          where: { categoryId: { in: subtreeIds } },
+          where: {
+            categoryId: { in: subtreeIds },
+            ...(session.isAdmin
+              ? {}
+              : { docKind: { in: [...MEMBER_VISIBLE_DOCUMENT_KINDS] } }),
+          },
           orderBy: [{ createdAt: 'desc' }],
           take: HUB_LIST_LIMIT,
           include: {

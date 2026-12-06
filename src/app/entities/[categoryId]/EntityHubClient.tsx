@@ -13,6 +13,7 @@ import {
 } from '@/lib/image'
 import {
   DOCUMENT_KINDS,
+  MEMBER_VISIBLE_DOCUMENT_KINDS,
   createDocument,
   deleteDocument,
   type DocumentKindValue,
@@ -264,7 +265,10 @@ export default function EntityHubClient({
                   className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2"
                 >
                   <option value="ALL">{t('entityDocKindAll')}</option>
-                  {DOCUMENT_KINDS.map((kind) => (
+                  {(aggregates.canUploadDocuments
+                    ? DOCUMENT_KINDS
+                    : MEMBER_VISIBLE_DOCUMENT_KINDS
+                  ).map((kind) => (
                     <option key={kind} value={kind}>
                       {docKindLabel(t, kind)}
                     </option>

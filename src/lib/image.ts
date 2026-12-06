@@ -8,26 +8,75 @@ export type ClientAttachment = {
 
 export const MAX_PDF_PAGES = 5
 
+/** MIME types produced / accepted by prepareAttachments (and future object-store uploads). */
+export const ALLOWED_ATTACHMENT_MIME_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+] as const
+
+const ALLOWED_ATTACHMENT_MIME_SET = new Set<string>(
+  ALLOWED_ATTACHMENT_MIME_TYPES.map((mime) => mime.toLowerCase()),
+)
+
 export type PrepareAttachmentsResult = {
   attachments: ClientAttachment[]
   truncated: boolean
   totalPages: number
 }
 
+function parseDataUrlMime(fileUrl: string): string | null {
+  if (!fileUrl.startsWith('data:')) return null
+  const comma = fileUrl.indexOf(',')
+  if (comma < 0) return null
+  const header = fileUrl.slice(0, comma)
+  const mime = header.match(/^data:([^;,]+)/i)?.[1]
+  return mime ? mime.trim().toLowerCase() : null
+}
+
+/** Server/client guard: only allowlisted data: MIME or https object URLs. */
+export function isAllowedStoredFileUrl(fileUrl: string): boolean {
+  if (!fileUrl || typeof fileUrl !== 'string') return false
+  const trimmed = fileUrl.trim()
+  if (trimmed.startsWith('data:')) {
+    const mime = parseDataUrlMime(trimmed)
+    if (!mime || !ALLOWED_ATTACHMENT_MIME_SET.has(mime)) return false
+    // Block SVG / HTML / script even if somehow aliased
+    if (mime.includes('svg') || mime.includes('html') || mime.includes('xml') || mime.includes('javascript')) {
+      return false
+    }
+    return trimmed.includes(',')
+  }
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 /** Open attachment in a new tab. data: URLs cannot be top-level navigated in modern browsers. */
 export function openAttachment(fileUrl: string) {
   if (!fileUrl) return
+  if (!isAllowedStoredFileUrl(fileUrl)) return
 
   if (fileUrl.startsWith('data:')) {
     const comma = fileUrl.indexOf(',')
     if (comma < 0) return
     const header = fileUrl.slice(0, comma)
     const data = fileUrl.slice(comma + 1)
-    const mime = header.match(/data:([^;]+)/)?.[1] || 'application/octet-stream'
+    const mime = (header.match(/data:([^;]+)/)?.[1] || '').trim().toLowerCase()
+    if (!ALLOWED_ATTACHMENT_MIME_SET.has(mime)) return
     const isBase64 = /;base64/i.test(header)
     const bytes = isBase64
       ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
       : new TextEncoder().encode(decodeURIComponent(data))
+    // Force download-safe blob type from allowlist only (never trust exotic MIME for script execution).
     const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }))
     const opened = window.open(blobUrl, '_blank', 'noopener,noreferrer')
     if (!opened) {

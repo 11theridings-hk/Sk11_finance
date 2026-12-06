@@ -4,6 +4,8 @@ import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
 import { getCurrentLocale } from '@/lib/locale'
 import { createTranslator } from '@/lib/i18n'
+import { hasPublicLedgerAccess, type SessionLike } from '@/lib/access'
+import { isAllowedStoredFileUrl } from '@/lib/image'
 import { isEntityNodeRole, type CategoryNodeRole } from '@/lib/categoryNodeRole'
 import { getCategorySubtreeIds } from '@/lib/categorySubtree'
 import { getSession } from './auth'
@@ -19,6 +21,22 @@ export const DOCUMENT_KINDS = [
 
 export type DocumentKindValue = (typeof DOCUMENT_KINDS)[number]
 
+/** Sensitive kinds: admin-only view (aligned with contracts / compliance material). */
+export const ADMIN_ONLY_DOCUMENT_KINDS = [
+  'AUDIT',
+  'GOV',
+  'LICENSE',
+  'CONTRACT_COPY',
+] as const satisfies readonly DocumentKindValue[]
+
+/** Non-sensitive kinds visible to public-ledger members (not NONE). */
+export const MEMBER_VISIBLE_DOCUMENT_KINDS = [
+  'ADMIN',
+  'OTHER',
+] as const satisfies readonly DocumentKindValue[]
+
+const MAX_DOCUMENT_BYTES = 2_500_000
+
 export type EntityHubDocumentItem = {
   id: string
   title: string | null
@@ -33,8 +51,25 @@ export type EntityHubDocumentItem = {
   createdAt: string
 }
 
-function isDocumentKind(value: string): value is DocumentKindValue {
+export function isDocumentKind(value: string): value is DocumentKindValue {
   return (DOCUMENT_KINDS as readonly string[]).includes(value)
+}
+
+export function canViewEntityDocuments(session: SessionLike | null | undefined) {
+  return Boolean(session?.isAdmin || hasPublicLedgerAccess(session))
+}
+
+export function canUploadEntityDocuments(session: SessionLike | null | undefined) {
+  return Boolean(session?.isAdmin)
+}
+
+export function canDeleteEntityDocuments(session: SessionLike | null | undefined) {
+  return Boolean(session?.isAdmin)
+}
+
+function documentKindWhereForSession(session: SessionLike) {
+  if (session.isAdmin) return {}
+  return { docKind: { in: [...MEMBER_VISIBLE_DOCUMENT_KINDS] } }
 }
 
 function mapDocument(row: {
@@ -70,7 +105,7 @@ export async function listDocumentsForEntity(
   options?: { docKind?: string | null; limit?: number },
 ): Promise<EntityHubDocumentItem[]> {
   const session = await getSession()
-  if (!session) return []
+  if (!session || !canViewEntityDocuments(session)) return []
 
   const category = await prisma.category.findUnique({
     where: { id: categoryId },
@@ -81,14 +116,25 @@ export async function listDocumentsForEntity(
   }
 
   const subtreeIds = await getCategorySubtreeIds(categoryId)
-  const docKind =
+  const requestedKind =
     options?.docKind && isDocumentKind(options.docKind) ? options.docKind : undefined
+
+  // Non-admins may only request member-visible kinds.
+  if (
+    requestedKind &&
+    !session.isAdmin &&
+    !(MEMBER_VISIBLE_DOCUMENT_KINDS as readonly string[]).includes(requestedKind)
+  ) {
+    return []
+  }
+
   const limit = Math.min(Math.max(options?.limit ?? 100, 1), 200)
 
   const rows = await prisma.document.findMany({
     where: {
       categoryId: { in: subtreeIds },
-      ...(docKind ? { docKind } : {}),
+      ...documentKindWhereForSession(session),
+      ...(requestedKind ? { docKind: requestedKind } : {}),
     },
     orderBy: [{ createdAt: 'desc' }],
     take: limit,
@@ -118,9 +164,18 @@ export async function createDocument(data: {
     if (!session) {
       throw new Error(t('notLoggedIn'))
     }
+    if (!canUploadEntityDocuments(session)) {
+      throw new Error(t('unauthorized'))
+    }
 
     if (!data.file?.url || !Number.isFinite(data.file.size) || data.file.size <= 0) {
       throw new Error(t('documentFileRequired'))
+    }
+    if (data.file.size > MAX_DOCUMENT_BYTES) {
+      throw new Error(t('documentFileInvalid'))
+    }
+    if (!isAllowedStoredFileUrl(data.file.url)) {
+      throw new Error(t('documentFileInvalid'))
     }
 
     const category = await prisma.category.findUnique({
@@ -185,7 +240,7 @@ export async function deleteDocument(documentId: string) {
     if (!session) {
       throw new Error(t('notLoggedIn'))
     }
-    if (!session.isAdmin) {
+    if (!canDeleteEntityDocuments(session)) {
       throw new Error(t('unauthorized'))
     }
 
