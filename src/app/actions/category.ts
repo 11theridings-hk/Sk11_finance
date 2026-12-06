@@ -202,6 +202,62 @@ export async function getEntityMergeGroup(
   }
 }
 
+export type EntityCategoryTagFields = {
+  categoryId: string
+  subCategoryId?: string
+  thirdCategoryId?: string
+  /** Leaf entity category id actually tagged (type-matched peer when available). */
+  taggedCategoryId: string
+  mergedIds: string[]
+}
+
+/**
+ * Map an entity Hub node onto Record/Contract/Activity L1–L3 category fields.
+ * Prefers a merge peer whose `type` matches `preferredType` (income/expense trees).
+ */
+export async function resolveEntityCategoryFields(
+  entityCategoryId: string,
+  preferredType?: 'INCOME' | 'EXPENSE',
+): Promise<EntityCategoryTagFields | null> {
+  const mergeGroup = await getEntityMergeGroup(entityCategoryId)
+  if (!mergeGroup) return null
+
+  const peers = await prisma.category.findMany({
+    where: { id: { in: mergeGroup.mergedIds } },
+    select: { id: true, type: true, parentId: true, createdAt: true },
+  })
+  if (peers.length === 0) return null
+
+  let chosen =
+    peers.find((peer) => peer.id === mergeGroup.canonicalId) ?? peers[0]
+  if (preferredType) {
+    const typed = peers.find((peer) => peer.type === preferredType)
+    if (typed) chosen = typed
+  }
+
+  const chain: string[] = []
+  let current: string | null = chosen.id
+  while (current && chain.length < 12) {
+    chain.unshift(current)
+    const parentRow: { parentId: string | null } | null =
+      await prisma.category.findUnique({
+        where: { id: current },
+        select: { parentId: true },
+      })
+    current = parentRow?.parentId ?? null
+  }
+
+  // Record/Contract/Activity only store three levels — keep the deepest three.
+  const levels = chain.slice(-3)
+  return {
+    categoryId: levels[0],
+    subCategoryId: levels[1],
+    thirdCategoryId: levels[2],
+    taggedCategoryId: chosen.id,
+    mergedIds: mergeGroup.mergedIds,
+  }
+}
+
 export async function getEntityCategoryById(categoryId: string) {
   const seed = await prisma.category.findUnique({
     where: { id: categoryId },
