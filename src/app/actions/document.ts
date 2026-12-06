@@ -4,73 +4,21 @@ import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
 import { getCurrentLocale } from '@/lib/locale'
 import { createTranslator } from '@/lib/i18n'
-import { hasPublicLedgerAccess, type SessionLike } from '@/lib/access'
 import { isAllowedStoredFileUrl } from '@/lib/image'
 import { isEntityNodeRole, type CategoryNodeRole } from '@/lib/categoryNodeRole'
 import { getCategorySubtreeIds } from '@/lib/categorySubtree'
+import {
+  MEMBER_VISIBLE_DOCUMENT_KINDS,
+  canDeleteEntityDocuments,
+  canUploadEntityDocuments,
+  canViewEntityDocuments,
+  isDocumentKind,
+  type DocumentKindValue,
+  type EntityHubDocumentItem,
+} from '@/lib/entityDocument'
 import { getSession } from './auth'
 
-export const DOCUMENT_KINDS = [
-  'AUDIT',
-  'GOV',
-  'ADMIN',
-  'LICENSE',
-  'CONTRACT_COPY',
-  'OTHER',
-] as const
-
-export type DocumentKindValue = (typeof DOCUMENT_KINDS)[number]
-
-/** Sensitive kinds: admin-only view (aligned with contracts / compliance material). */
-export const ADMIN_ONLY_DOCUMENT_KINDS = [
-  'AUDIT',
-  'GOV',
-  'LICENSE',
-  'CONTRACT_COPY',
-] as const satisfies readonly DocumentKindValue[]
-
-/** Non-sensitive kinds visible to public-ledger members (not NONE). */
-export const MEMBER_VISIBLE_DOCUMENT_KINDS = [
-  'ADMIN',
-  'OTHER',
-] as const satisfies readonly DocumentKindValue[]
-
 const MAX_DOCUMENT_BYTES = 2_500_000
-
-export type EntityHubDocumentItem = {
-  id: string
-  title: string | null
-  docKind: DocumentKindValue
-  categoryId: string
-  categoryName: string | null
-  fileUrl: string
-  size: number
-  note: string | null
-  effectiveTo: string | null
-  uploaderName: string | null
-  createdAt: string
-}
-
-export function isDocumentKind(value: string): value is DocumentKindValue {
-  return (DOCUMENT_KINDS as readonly string[]).includes(value)
-}
-
-export function canViewEntityDocuments(session: SessionLike | null | undefined) {
-  return Boolean(session?.isAdmin || hasPublicLedgerAccess(session))
-}
-
-export function canUploadEntityDocuments(session: SessionLike | null | undefined) {
-  return Boolean(session?.isAdmin)
-}
-
-export function canDeleteEntityDocuments(session: SessionLike | null | undefined) {
-  return Boolean(session?.isAdmin)
-}
-
-function documentKindWhereForSession(session: SessionLike) {
-  if (session.isAdmin) return {}
-  return { docKind: { in: [...MEMBER_VISIBLE_DOCUMENT_KINDS] } }
-}
 
 function mapDocument(row: {
   id: string
@@ -98,6 +46,11 @@ function mapDocument(row: {
     uploaderName: row.uploader?.roleName ?? null,
     createdAt: row.createdAt.toISOString(),
   }
+}
+
+function documentKindWhereForSession(isAdmin: boolean) {
+  if (isAdmin) return {}
+  return { docKind: { in: [...MEMBER_VISIBLE_DOCUMENT_KINDS] } }
 }
 
 export async function listDocumentsForEntity(
@@ -133,7 +86,7 @@ export async function listDocumentsForEntity(
   const rows = await prisma.document.findMany({
     where: {
       categoryId: { in: subtreeIds },
-      ...documentKindWhereForSession(session),
+      ...documentKindWhereForSession(session.isAdmin),
       ...(requestedKind ? { docKind: requestedKind } : {}),
     },
     orderBy: [{ createdAt: 'desc' }],

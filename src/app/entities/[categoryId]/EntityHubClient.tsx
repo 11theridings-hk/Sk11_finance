@@ -11,14 +11,19 @@ import {
   prepareAttachments,
   type ClientAttachment,
 } from '@/lib/image'
+import { createDocument, deleteDocument } from '@/app/actions/document'
+import { createContact, deleteContact, updateContact } from '@/app/actions/contact'
 import {
   DOCUMENT_KINDS,
   MEMBER_VISIBLE_DOCUMENT_KINDS,
-  createDocument,
-  deleteDocument,
   type DocumentKindValue,
   type EntityHubDocumentItem,
-} from '@/app/actions/document'
+} from '@/lib/entityDocument'
+import {
+  CONTACT_ROLE_KINDS,
+  type ContactRoleKindValue,
+  type EntityHubContactItem,
+} from '@/lib/entityContact'
 import type {
   EntityHubActivityItem,
   EntityHubAggregates,
@@ -76,6 +81,23 @@ function docKindLabel(t: ReturnType<typeof createTranslator>, kind: DocumentKind
   }
 }
 
+function contactRoleLabel(t: ReturnType<typeof createTranslator>, kind: ContactRoleKindValue) {
+  switch (kind) {
+    case 'AUDITOR':
+      return t('contactRoleAuditor')
+    case 'LAW_FIRM':
+      return t('contactRoleLawFirm')
+    case 'MAINTENANCE':
+      return t('contactRoleMaintenance')
+    case 'LICENSE_AGENT':
+      return t('contactRoleLicenseAgent')
+    case 'VENDOR':
+      return t('contactRoleVendor')
+    default:
+      return t('contactRoleOther')
+  }
+}
+
 function formatFileSize(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
   if (bytes < 1024) return `${bytes} B`
@@ -96,13 +118,14 @@ export default function EntityHubClient({
   const [activeTab, setActiveTab] = useState<HubTab>('accounts')
   const [keyword, setKeyword] = useState('')
   const [docKindFilter, setDocKindFilter] = useState<'ALL' | DocumentKindValue>('ALL')
+  const [roleKindFilter, setRoleKindFilter] = useState<'ALL' | ContactRoleKindValue>('ALL')
 
   const tabs: { id: HubTab; label: string; count?: number }[] = [
     { id: 'accounts', label: t('entityTabAccounts'), count: aggregates.records.length },
     { id: 'contracts', label: t('entityTabContracts'), count: aggregates.contracts.length },
     { id: 'matters', label: t('entityTabMatters'), count: aggregates.activities.length },
     { id: 'documents', label: t('entityTabDocuments'), count: aggregates.documents.length },
-    { id: 'contacts', label: t('entityTabContacts') },
+    { id: 'contacts', label: t('entityTabContacts'), count: aggregates.contacts.length },
   ]
 
   const roleLabel =
@@ -173,11 +196,25 @@ export default function EntityHubClient({
     )
   }, [aggregates.documents, docKindFilter, normalizedKeyword])
 
+  const filteredContacts = useMemo(() => {
+    let rows = aggregates.contacts
+    if (roleKindFilter !== 'ALL') {
+      rows = rows.filter((row) => row.roleKind === roleKindFilter)
+    }
+    if (!normalizedKeyword) return rows
+    return rows.filter((row) =>
+      [row.name, row.org, row.phone, row.email, row.note, row.categoryName, row.roleKind]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(normalizedKeyword)),
+    )
+  }, [aggregates.contacts, roleKindFilter, normalizedKeyword])
+
   const showSearch =
     activeTab === 'accounts' ||
     activeTab === 'contracts' ||
     activeTab === 'matters' ||
-    activeTab === 'documents'
+    activeTab === 'documents' ||
+    activeTab === 'contacts'
 
   return (
     <div>
@@ -276,6 +313,25 @@ export default function EntityHubClient({
                 </select>
               </label>
             )}
+            {activeTab === 'contacts' && (
+              <label className="flex shrink-0 items-center gap-2 text-sm text-gray-600">
+                <span className="whitespace-nowrap">{t('entityRoleKindFilter')}</span>
+                <select
+                  value={roleKindFilter}
+                  onChange={(event) =>
+                    setRoleKindFilter(event.target.value as 'ALL' | ContactRoleKindValue)
+                  }
+                  className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2"
+                >
+                  <option value="ALL">{t('entityRoleKindAll')}</option>
+                  {CONTACT_ROLE_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {contactRoleLabel(t, kind)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
           {activeTab === 'accounts' && aggregates.canViewRecords && (
             <Link
@@ -336,9 +392,15 @@ export default function EntityHubClient({
           />
         )}
         {activeTab === 'contacts' && (
-          <div className="rounded-3xl border border-gray-100 bg-white px-5 py-10 text-center text-sm text-gray-500">
-            {t('entityTabPlaceholder')}
-          </div>
+          <ContactsPanel
+            locale={locale}
+            t={t}
+            entityId={entity.id}
+            canView={aggregates.canViewContacts}
+            canWrite={aggregates.canWriteContacts}
+            canDelete={aggregates.canDeleteContacts}
+            rows={filteredContacts}
+          />
         )}
       </div>
     </div>
@@ -752,6 +814,292 @@ function DocumentsPanel({
                     </button>
                   )}
                 </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ContactsPanel({
+  locale,
+  t,
+  entityId,
+  canView,
+  canWrite,
+  canDelete,
+  rows,
+}: {
+  locale: Locale
+  t: ReturnType<typeof createTranslator>
+  entityId: string
+  canView: boolean
+  canWrite: boolean
+  canDelete: boolean
+  rows: EntityHubContactItem[]
+}) {
+  const router = useRouter()
+  const [pending, startTransition] = useTransition()
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [org, setOrg] = useState('')
+  const [roleKind, setRoleKind] = useState<ContactRoleKindValue>('OTHER')
+  const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+
+  if (!canView) return <EmptyState message={t('entityNoPermissionContacts')} />
+
+  function resetForm() {
+    setEditingId(null)
+    setName('')
+    setOrg('')
+    setRoleKind('OTHER')
+    setPhone('')
+    setEmail('')
+    setNote('')
+  }
+
+  function startEdit(row: EntityHubContactItem) {
+    setEditingId(row.id)
+    setName(row.name)
+    setOrg(row.org ?? '')
+    setRoleKind(row.roleKind)
+    setPhone(row.phone ?? '')
+    setEmail(row.email ?? '')
+    setNote(row.note ?? '')
+    setError(null)
+    setMessage(null)
+  }
+
+  function handleSave() {
+    if (!canWrite) return
+    if (!name.trim()) {
+      setError(t('contactNameRequired'))
+      return
+    }
+
+    setError(null)
+    setMessage(null)
+    startTransition(async () => {
+      const payload = {
+        name: name.trim(),
+        org: org.trim() || null,
+        roleKind,
+        phone: phone.trim() || null,
+        email: email.trim() || null,
+        note: note.trim() || null,
+      }
+      const result = editingId
+        ? await updateContact(editingId, payload)
+        : await createContact({ categoryId: entityId, ...payload })
+
+      if (!result.success) {
+        setError(result.error || t('saveFailed'))
+        return
+      }
+
+      resetForm()
+      setMessage(t('contactSaved'))
+      router.refresh()
+    })
+  }
+
+  function handleDelete(contactId: string) {
+    if (!canDelete) return
+    if (!window.confirm(t('deleteContactConfirm'))) return
+
+    setError(null)
+    setMessage(null)
+    startTransition(async () => {
+      const result = await deleteContact(contactId)
+      if (!result.success) {
+        setError(result.error || t('saveFailed'))
+        return
+      }
+      if (editingId === contactId) resetForm()
+      router.refresh()
+    })
+  }
+
+  return (
+    <div className="space-y-4">
+      {canWrite && (
+        <div className="rounded-3xl border border-gray-100 bg-white px-5 py-4">
+          <div className="mb-3 text-sm font-semibold text-gray-900">
+            {editingId ? t('entityEditContact') : t('entityAddContact')}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('contactName')}</span>
+              <input
+                type="text"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder={t('contactNamePlaceholder')}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('entityRoleKindFilter')}</span>
+              <select
+                value={roleKind}
+                onChange={(event) => setRoleKind(event.target.value as ContactRoleKindValue)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              >
+                {CONTACT_ROLE_KINDS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {contactRoleLabel(t, kind)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('contactOrg')}</span>
+              <input
+                type="text"
+                value={org}
+                onChange={(event) => setOrg(event.target.value)}
+                placeholder={t('contactOrgPlaceholder')}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('contactPhone')}</span>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('contactEmail')}</span>
+              <input
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('contactNote')}</span>
+              <input
+                type="text"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+          </div>
+          {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
+          {message ? <p className="mt-3 text-sm text-[#34C759]">{message}</p> : null}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={pending || !name.trim()}
+              className="rounded-xl bg-[#007AFF] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#0066D6] disabled:opacity-50"
+            >
+              {pending ? t('contactSaving') : editingId ? t('entityEditContact') : t('entityAddContact')}
+            </button>
+            {editingId ? (
+              <button
+                type="button"
+                onClick={() => {
+                  resetForm()
+                  setError(null)
+                  setMessage(null)
+                }}
+                disabled={pending}
+                className="rounded-xl bg-[#F2F2F7] px-5 py-2.5 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-200 disabled:opacity-50"
+              >
+                {t('cancel')}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {rows.length === 0 ? (
+        <EmptyState message={t('entityNoContacts')} />
+      ) : (
+        <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
+          <ul className="divide-y divide-gray-100">
+            {rows.map((row) => (
+              <li
+                key={row.id}
+                className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-gray-900">{row.name}</span>
+                    <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                      {contactRoleLabel(t, row.roleKind)}
+                    </span>
+                  </div>
+                  <div className="mt-1 truncate text-xs text-gray-500">
+                    {row.org?.trim() ? `${row.org} · ` : ''}
+                    {row.phone?.trim() ? (
+                      <a
+                        href={`tel:${row.phone}`}
+                        className="font-medium text-[#007AFF] hover:text-[#0066CC]"
+                      >
+                        {row.phone}
+                      </a>
+                    ) : null}
+                    {row.phone?.trim() && row.email?.trim() ? ' · ' : ''}
+                    {row.email?.trim() ? (
+                      <a
+                        href={`mailto:${row.email}`}
+                        className="font-medium text-[#007AFF] hover:text-[#0066CC]"
+                      >
+                        {row.email}
+                      </a>
+                    ) : null}
+                    {!row.phone?.trim() && !row.email?.trim()
+                      ? formatShortDate(row.updatedAt, locale)
+                      : null}
+                    {row.categoryName ? ` · ${row.categoryName}` : ''}
+                  </div>
+                  {row.note?.trim() ? (
+                    <div className="mt-0.5 truncate text-xs text-gray-400">{row.note}</div>
+                  ) : null}
+                </div>
+                {(canWrite || canDelete) && (
+                  <div className="flex shrink-0 items-center gap-3">
+                    {canWrite && (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => startEdit(row)}
+                        className="text-xs font-semibold text-[#007AFF] hover:text-[#0066CC] disabled:opacity-50"
+                      >
+                        {t('entityEditContact')}
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => handleDelete(row.id)}
+                        className="text-xs font-semibold text-rose-600 hover:text-rose-700 disabled:opacity-50"
+                      >
+                        {t('deleteContact')}
+                      </button>
+                    )}
+                  </div>
+                )}
               </li>
             ))}
           </ul>
