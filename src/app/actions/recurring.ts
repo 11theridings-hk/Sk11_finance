@@ -9,11 +9,14 @@ import { hasPublicLedgerAccess } from '@/lib/access'
 import { getPluginFlags } from './settings'
 import { addMonthsClamped, normalizeDueDate, preferredDayOfMonth } from '@/lib/recurring'
 import { createRecord } from './record'
+import type { LedgerAttachmentKindValue } from '@/lib/ledgerAttachment'
 
 type AttachmentPayload = {
   url: string
   size: number
   note?: string
+  /** Used when converting an open period into a public-ledger record. */
+  ledgerKind?: LedgerAttachmentKindValue | string
 }
 
 async function assertRecurringAccess() {
@@ -499,6 +502,7 @@ export async function convertRecurringInstanceToRecord(input: {
   date?: string
   attachment?: AttachmentPayload
   attachments?: AttachmentPayload[]
+  initialMemo?: string
 }) {
   try {
     const { t } = await assertRecurringAccess()
@@ -547,6 +551,7 @@ export async function convertRecurringInstanceToRecord(input: {
       thirdCategoryId: template.thirdCategoryId || undefined,
       poolId: template.poolId || undefined,
       attachments: attachmentList.length > 0 ? attachmentList : undefined,
+      initialMemo: input.initialMemo?.trim() || undefined,
     })
 
     if (!created.success) {

@@ -37,6 +37,9 @@ import {
   type ContactRoleKindValue,
   type EntityHubContactItem,
 } from '@/lib/entityContact'
+import PendingAttachmentsField from '@/components/PendingAttachmentsField'
+import { usePendingAttachments } from '@/lib/pendingAttachments'
+import type { LedgerAttachmentKindValue } from '@/lib/ledgerAttachment'
 
 type HubPoolOption = {
   id: string
@@ -514,10 +517,10 @@ function AccountsPanel({
   const [content, setContent] = useState('')
   const [note, setNote] = useState('')
   const [poolId, setPoolId] = useState('')
+  const [ledgerKind, setLedgerKind] = useState<LedgerAttachmentKindValue>('PAYMENT_NOTICE')
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-
-  if (!canView) return <EmptyState message={t('entityNoPermissionRecords')} />
+  const pendingAttachments = usePendingAttachments(locale)
 
   function handleCreate() {
     if (!canCreate) return
@@ -541,6 +544,8 @@ function AccountsPanel({
         content: content.trim() || undefined,
         note: note.trim() || undefined,
         poolId,
+        attachments: pendingAttachments.toPayload(ledgerKind),
+        initialMemo: pendingAttachments.ocrMemo.trim() || undefined,
       })
       if (!result.success) {
         setError(result.error || t('saveFailed'))
@@ -549,10 +554,14 @@ function AccountsPanel({
       setAmount('')
       setContent('')
       setNote('')
+      setLedgerKind('PAYMENT_NOTICE')
+      pendingAttachments.reset()
       setMessage(t('entityRecordSaved'))
       router.refresh()
     })
   }
+
+  if (!canView) return <EmptyState message={t('entityNoPermissionRecords')} />
 
   return (
     <div className="space-y-4">
@@ -645,6 +654,27 @@ function AccountsPanel({
                 className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 disabled:opacity-60"
               />
             </label>
+            <PendingAttachmentsField
+              locale={locale}
+              attachments={pendingAttachments.attachments}
+              ocrAttachmentIndex={pendingAttachments.ocrAttachmentIndex}
+              attachmentNote={pendingAttachments.attachmentNote}
+              ocrContext="public-record"
+              disabled={pending}
+              ledgerKind={ledgerKind}
+              onLedgerKindChange={setLedgerKind}
+              onFileChange={pendingAttachments.handleFileChange}
+              onAttachmentNoteChange={pendingAttachments.updateAttachmentNote}
+              onSelectIndex={pendingAttachments.selectIndex}
+              onRemoveAt={pendingAttachments.removeAt}
+              onOcrResolved={(payload) =>
+                pendingAttachments.applyOcrPayload(payload, {
+                  setContent: (updater) => setContent(updater),
+                  setNote: (updater) => setNote(updater),
+                  setAmount: (value) => setAmount(value),
+                })
+              }
+            />
           </div>
           {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
           {message ? <p className="mt-3 text-sm text-[#34C759]">{message}</p> : null}
@@ -743,8 +773,7 @@ function ContractsPanel({
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-
-  if (!canView) return <EmptyState message={t('entityNoPermissionContracts')} />
+  const pendingAttachments = usePendingAttachments(locale)
 
   function handleCreate() {
     if (!canCreate) return
@@ -768,6 +797,8 @@ function ContractsPanel({
         content: content.trim() || undefined,
         note: note.trim() || undefined,
         poolId: poolId || undefined,
+        attachments: pendingAttachments.toPayload(),
+        initialMemo: pendingAttachments.ocrMemo.trim() || undefined,
       })
       if (!result.success) {
         setError(result.error || t('saveFailed'))
@@ -778,10 +809,13 @@ function ContractsPanel({
       setContent('')
       setNote('')
       setReminderDays('15')
+      pendingAttachments.reset()
       setMessage(t('entityContractSaved'))
       router.refresh()
     })
   }
+
+  if (!canView) return <EmptyState message={t('entityNoPermissionContracts')} />
 
   return (
     <div className="space-y-4">
@@ -906,6 +940,27 @@ function ContractsPanel({
                 className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
               />
             </label>
+            <PendingAttachmentsField
+              locale={locale}
+              attachments={pendingAttachments.attachments}
+              ocrAttachmentIndex={pendingAttachments.ocrAttachmentIndex}
+              attachmentNote={pendingAttachments.attachmentNote}
+              ocrContext="contract"
+              disabled={pending}
+              onFileChange={pendingAttachments.handleFileChange}
+              onAttachmentNoteChange={pendingAttachments.updateAttachmentNote}
+              onSelectIndex={pendingAttachments.selectIndex}
+              onRemoveAt={pendingAttachments.removeAt}
+              onOcrResolved={(payload) =>
+                pendingAttachments.applyOcrPayload(payload, {
+                  mode: 'light',
+                  setContent: (updater) => setContent(updater),
+                  setAmount: (value) => setAmount(value),
+                  setTitle: (updater) => setTitle(updater),
+                  setEffectiveDate: (value) => setEffectiveDate(value),
+                })
+              }
+            />
           </div>
           {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
           {message ? <p className="mt-3 text-sm text-[#34C759]">{message}</p> : null}
@@ -995,8 +1050,7 @@ function MattersPanel({
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-
-  if (!canView) return <EmptyState message={t('entityNoPermissionMatters')} />
+  const pendingAttachments = usePendingAttachments(locale)
 
   function handleCreate() {
     if (!canCreate) return
@@ -1016,6 +1070,8 @@ function MattersPanel({
         visibility,
         content: content.trim() || undefined,
         note: note.trim() || undefined,
+        attachments: pendingAttachments.toPayload(),
+        initialMemo: pendingAttachments.ocrMemo.trim() || undefined,
       })
       if (!result.success) {
         setError(result.error || t('saveFailed'))
@@ -1026,10 +1082,13 @@ function MattersPanel({
       setNote('')
       setReminderDays('15')
       setVisibility('PUBLIC')
+      pendingAttachments.reset()
       setMessage(t('entityMatterSaved'))
       router.refresh()
     })
   }
+
+  if (!canView) return <EmptyState message={t('entityNoPermissionMatters')} />
 
   return (
     <div className="space-y-4">
@@ -1059,6 +1118,27 @@ function MattersPanel({
                 className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
               />
             </label>
+            <PendingAttachmentsField
+              locale={locale}
+              attachments={pendingAttachments.attachments}
+              ocrAttachmentIndex={pendingAttachments.ocrAttachmentIndex}
+              attachmentNote={pendingAttachments.attachmentNote}
+              ocrContext="activity"
+              ocrPlacement="footer"
+              disabled={pending}
+              onFileChange={pendingAttachments.handleFileChange}
+              onAttachmentNoteChange={pendingAttachments.updateAttachmentNote}
+              onSelectIndex={pendingAttachments.selectIndex}
+              onRemoveAt={pendingAttachments.removeAt}
+              onOcrResolved={(payload) =>
+                pendingAttachments.applyOcrPayload(payload, {
+                  setContent: (updater) => setContent(updater),
+                  setNote: (updater) => setNote(updater),
+                  setTitle: (updater) => setTitle(updater),
+                  setDate: (value) => setEventDate(value),
+                })
+              }
+            />
             <label className="block text-sm text-gray-600">
               <span className="mb-1.5 block font-medium text-gray-700">{t('reminderDays')}</span>
               <input
@@ -1197,14 +1277,16 @@ function RecurringPanel({
   const [convertDate, setConvertDate] = useState(todayIsoDate)
   const [convertContent, setConvertContent] = useState('')
   const [convertNote, setConvertNote] = useState('')
+  const [convertLedgerKind, setConvertLedgerKind] =
+    useState<LedgerAttachmentKindValue>('PAYMENT_NOTICE')
+  const createAttachments = usePendingAttachments(locale)
+  const convertAttachments = usePendingAttachments(locale)
 
   const intervalLabel = (months: number) => {
     const preset = RECURRING_INTERVAL_PRESETS.find((item) => item.months === months)
     if (preset) return t(preset.key)
     return locale === 'en' ? `Every ${months} months` : `每 ${months} 個月`
   }
-
-  if (!canView) return <EmptyState message={t('entityNoPermissionRecurring')} />
 
   function handleCreate() {
     if (!canCreate) return
@@ -1235,6 +1317,7 @@ function RecurringPanel({
         nextDueDate,
         reminderDays: days,
         poolId,
+        attachments: createAttachments.toPayload(),
       })
       if (!result.success) {
         setError(result.error || t('saveFailed'))
@@ -1247,6 +1330,7 @@ function RecurringPanel({
       setIntervalMonths(1)
       setNextDueDate(todayIsoDate())
       setReminderDays('15')
+      createAttachments.reset()
       setMessage(t('entityRecurringSaved'))
       router.refresh()
     })
@@ -1259,6 +1343,8 @@ function RecurringPanel({
     setConvertDate(todayIsoDate())
     setConvertContent(row.content?.trim() || row.title)
     setConvertNote(row.note?.trim() || '')
+    setConvertLedgerKind('PAYMENT_NOTICE')
+    convertAttachments.reset()
     setError(null)
     setMessage(null)
   }
@@ -1280,16 +1366,22 @@ function RecurringPanel({
         content: convertContent.trim() || undefined,
         note: convertNote.trim() || undefined,
         date: convertDate,
+        attachments: convertAttachments.toPayload(convertLedgerKind),
+        initialMemo: convertAttachments.ocrMemo.trim() || undefined,
       })
       if (!result.success) {
         setError(result.error || t('saveFailed'))
         return
       }
       setConvertingId(null)
+      convertAttachments.reset()
+      setConvertLedgerKind('PAYMENT_NOTICE')
       setMessage(t('recurringConverted'))
       router.refresh()
     })
   }
+
+  if (!canView) return <EmptyState message={t('entityNoPermissionRecurring')} />
 
   return (
     <div className="space-y-4">
@@ -1419,6 +1511,26 @@ function RecurringPanel({
                 className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
               />
             </label>
+            <PendingAttachmentsField
+              locale={locale}
+              attachments={createAttachments.attachments}
+              ocrAttachmentIndex={createAttachments.ocrAttachmentIndex}
+              attachmentNote={createAttachments.attachmentNote}
+              ocrContext="recurring"
+              disabled={pending}
+              onFileChange={createAttachments.handleFileChange}
+              onAttachmentNoteChange={createAttachments.updateAttachmentNote}
+              onSelectIndex={createAttachments.selectIndex}
+              onRemoveAt={createAttachments.removeAt}
+              onOcrResolved={(payload) =>
+                createAttachments.applyOcrPayload(payload, {
+                  setContent: (updater) => setContent(updater),
+                  setNote: (updater) => setNote(updater),
+                  setAmount: (value) => setAmount(value),
+                  setTitle: (updater) => setTitle(updater),
+                })
+              }
+            />
           </div>
           {error && !convertingId ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
           {message && !convertingId ? (
@@ -1484,6 +1596,27 @@ function RecurringPanel({
                 className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
               />
             </label>
+            <PendingAttachmentsField
+              locale={locale}
+              attachments={convertAttachments.attachments}
+              ocrAttachmentIndex={convertAttachments.ocrAttachmentIndex}
+              attachmentNote={convertAttachments.attachmentNote}
+              ocrContext="public-record"
+              disabled={pending}
+              ledgerKind={convertLedgerKind}
+              onLedgerKindChange={setConvertLedgerKind}
+              onFileChange={convertAttachments.handleFileChange}
+              onAttachmentNoteChange={convertAttachments.updateAttachmentNote}
+              onSelectIndex={convertAttachments.selectIndex}
+              onRemoveAt={convertAttachments.removeAt}
+              onOcrResolved={(payload) =>
+                convertAttachments.applyOcrPayload(payload, {
+                  setContent: (updater) => setConvertContent(updater),
+                  setNote: (updater) => setConvertNote(updater),
+                  setAmount: (value) => setConvertAmount(value),
+                })
+              }
+            />
           </div>
           {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
           <div className="mt-4 flex flex-wrap gap-2">
@@ -1497,7 +1630,10 @@ function RecurringPanel({
             </button>
             <button
               type="button"
-              onClick={() => setConvertingId(null)}
+              onClick={() => {
+                setConvertingId(null)
+                convertAttachments.reset()
+              }}
               disabled={pending}
               className="rounded-xl bg-gray-100 px-5 py-2.5 text-sm font-semibold text-gray-700 disabled:opacity-50"
             >

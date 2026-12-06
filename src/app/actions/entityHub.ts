@@ -20,6 +20,14 @@ import {
 import { getPluginFlags } from './settings'
 import { getCurrentLocale } from '@/lib/locale'
 import { createTranslator } from '@/lib/i18n'
+import type { LedgerAttachmentKindValue } from '@/lib/ledgerAttachment'
+
+type HubAttachmentPayload = {
+  url: string
+  size: number
+  note?: string
+  ledgerKind?: LedgerAttachmentKindValue | string
+}
 import {
   MEMBER_VISIBLE_DOCUMENT_KINDS,
   canDeleteEntityDocuments,
@@ -448,6 +456,8 @@ export async function createEntityHubRecord(
     content?: string
     note?: string
     poolId: string
+    attachments?: HubAttachmentPayload[]
+    initialMemo?: string
   },
 ) {
   const locale = await getCurrentLocale()
@@ -481,6 +491,8 @@ export async function createEntityHubRecord(
       categoryId: fields.categoryId,
       subCategoryId: fields.subCategoryId,
       thirdCategoryId: fields.thirdCategoryId,
+      attachments: data.attachments,
+      initialMemo: data.initialMemo?.trim() || undefined,
     })
 
     if (!result.success) {
@@ -506,6 +518,8 @@ export async function createEntityHubContract(
     content?: string
     note?: string
     poolId?: string
+    attachments?: HubAttachmentPayload[]
+    initialMemo?: string
   },
 ) {
   const locale = await getCurrentLocale()
@@ -533,6 +547,7 @@ export async function createEntityHubContract(
     const signedAmount =
       data.type === 'EXPENSE' ? -Math.abs(data.amount) : Math.abs(data.amount)
 
+    const [first, ...rest] = data.attachments || []
     const result = await createContract({
       title: data.title.trim(),
       type: data.type,
@@ -546,6 +561,13 @@ export async function createEntityHubContract(
       categoryId: fields.categoryId,
       subCategoryId: fields.subCategoryId,
       thirdCategoryId: fields.thirdCategoryId,
+      attachment: first
+        ? { url: first.url, size: first.size, note: first.note }
+        : undefined,
+      attachments: rest.length
+        ? rest.map((page) => ({ url: page.url, size: page.size, note: page.note }))
+        : undefined,
+      initialMemo: data.initialMemo?.trim() || undefined,
     })
 
     if (!result.success) {
@@ -568,6 +590,8 @@ export async function createEntityHubActivity(
     eventDate: string
     reminderDays: number
     visibility: 'PUBLIC' | 'PRIVATE'
+    attachments?: HubAttachmentPayload[]
+    initialMemo?: string
   },
 ) {
   const locale = await getCurrentLocale()
@@ -597,6 +621,12 @@ export async function createEntityHubActivity(
       categoryId: fields.categoryId,
       subCategoryId: fields.subCategoryId,
       thirdCategoryId: fields.thirdCategoryId,
+      attachments: data.attachments?.map((item) => ({
+        url: item.url,
+        size: item.size,
+        note: item.note,
+      })),
+      initialMemo: data.initialMemo?.trim() || undefined,
     })
 
     if (!result.success) {
@@ -622,6 +652,7 @@ export async function createEntityHubRecurring(
     nextDueDate: string
     reminderDays?: number
     poolId: string
+    attachments?: HubAttachmentPayload[]
   },
 ) {
   const locale = await getCurrentLocale()
@@ -657,6 +688,11 @@ export async function createEntityHubRecurring(
       categoryId: fields.categoryId,
       subCategoryId: fields.subCategoryId,
       thirdCategoryId: fields.thirdCategoryId,
+      attachments: data.attachments?.map((item) => ({
+        url: item.url,
+        size: item.size,
+        note: item.note,
+      })),
     })
 
     if (!result.success) {
@@ -679,6 +715,8 @@ export async function convertEntityHubRecurring(
     content?: string
     note?: string
     date?: string
+    attachments?: HubAttachmentPayload[]
+    initialMemo?: string
   },
 ) {
   const locale = await getCurrentLocale()
@@ -701,6 +739,8 @@ export async function convertEntityHubRecurring(
       content: data.content,
       note: data.note,
       date: data.date,
+      attachments: data.attachments,
+      initialMemo: data.initialMemo?.trim() || undefined,
     })
 
     if (!result.success) {
