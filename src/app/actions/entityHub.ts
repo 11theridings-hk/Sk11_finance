@@ -5,6 +5,14 @@ import { getSession } from './auth'
 import { hasPublicLedgerAccess } from '@/lib/access'
 import { isEntityNodeRole, type CategoryNodeRole } from '@/lib/categoryNodeRole'
 import { categorySubtreeWhere, getCategorySubtreeIds } from '@/lib/categorySubtree'
+import {
+  MEMBER_VISIBLE_DOCUMENT_KINDS,
+  canDeleteEntityDocuments,
+  canUploadEntityDocuments,
+  canViewEntityDocuments,
+  type DocumentKindValue,
+  type EntityHubDocumentItem,
+} from './document'
 
 const HUB_LIST_LIMIT = 100
 
@@ -57,15 +65,21 @@ export type EntityHubActivityItem = {
   userName: string | null
 }
 
+export type { EntityHubDocumentItem, DocumentKindValue }
+
 export type EntityHubAggregates = {
   rootCategoryId: string
   subtreeCount: number
   records: EntityHubRecordItem[]
   contracts: EntityHubContractItem[]
   activities: EntityHubActivityItem[]
+  documents: EntityHubDocumentItem[]
   canViewRecords: boolean
   canViewContracts: boolean
   canViewActivities: boolean
+  canViewDocuments: boolean
+  canUploadDocuments: boolean
+  canDeleteDocuments: boolean
 }
 
 export async function getEntityHubAggregates(
@@ -88,6 +102,9 @@ export async function getEntityHubAggregates(
   const canViewRecords = hasPublicLedgerAccess(session)
   const canViewContracts = Boolean(session.isAdmin)
   const canViewActivities = true
+  const canViewDocuments = canViewEntityDocuments(session)
+  const canUploadDocuments = canUploadEntityDocuments(session)
+  const canDeleteDocuments = canDeleteEntityDocuments(session)
 
   const empty: EntityHubAggregates = {
     rootCategoryId: categoryId,
@@ -95,12 +112,16 @@ export async function getEntityHubAggregates(
     records: [],
     contracts: [],
     activities: [],
+    documents: [],
     canViewRecords,
     canViewContracts,
     canViewActivities,
+    canViewDocuments,
+    canUploadDocuments,
+    canDeleteDocuments,
   }
 
-  const [records, contracts, activities] = await Promise.all([
+  const [records, contracts, activities, documents] = await Promise.all([
     canViewRecords
       ? prisma.record.findMany({
           where: {
@@ -144,6 +165,22 @@ export async function getEntityHubAggregates(
           },
         })
       : Promise.resolve([]),
+    canViewDocuments
+      ? prisma.document.findMany({
+          where: {
+            categoryId: { in: subtreeIds },
+            ...(session.isAdmin
+              ? {}
+              : { docKind: { in: [...MEMBER_VISIBLE_DOCUMENT_KINDS] } }),
+          },
+          orderBy: [{ createdAt: 'desc' }],
+          take: HUB_LIST_LIMIT,
+          include: {
+            category: { select: { name: true } },
+            uploader: { select: { roleName: true } },
+          },
+        })
+      : Promise.resolve([]),
   ])
 
   return {
@@ -177,6 +214,19 @@ export async function getEntityHubAggregates(
       visibility: activity.visibility,
       categoryPath: categoryPathLabel(activity),
       userName: activity.user?.roleName ?? null,
+    })),
+    documents: documents.map((doc) => ({
+      id: doc.id,
+      title: doc.title,
+      docKind: doc.docKind as DocumentKindValue,
+      categoryId: doc.categoryId,
+      categoryName: doc.category?.name ?? null,
+      fileUrl: doc.fileUrl,
+      size: doc.size,
+      note: doc.note,
+      effectiveTo: doc.effectiveTo ? doc.effectiveTo.toISOString() : null,
+      uploaderName: doc.uploader?.roleName ?? null,
+      createdAt: doc.createdAt.toISOString(),
     })),
   }
 }
