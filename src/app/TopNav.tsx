@@ -81,6 +81,10 @@ export default function TopNav({
 
   const secondaryNavItems: NavItem[] = []
 
+  if (session) {
+    secondaryNavItems.push({ name: t('entities'), href: '/entities' })
+  }
+
   if (session?.isAdmin) {
     secondaryNavItems.push({ name: t('review'), href: '/review', count: pendingCount })
     secondaryNavItems.push({ name: t('payment'), href: '/payment', count: pendingPaymentCount })

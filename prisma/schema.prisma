@@ -49,13 +49,20 @@ model User {
   whatsappBindings   WhatsAppBinding[]   @relation("UserWhatsAppBindings")
 }
 
+enum CategoryNodeRole {
+  COMPANY
+  PROPERTY
+  LEDGER
+}
+
 model Category {
-  id        String   @id @default(uuid())
+  id        String           @id @default(uuid())
   name      String // 分类名称
-  type      String   @default("EXPENSE") // "INCOME" 或 "EXPENSE"
+  type      String           @default("EXPENSE") // "INCOME" 或 "EXPENSE"
+  nodeRole  CategoryNodeRole @default(LEDGER) // Hub 實體標記：公司／物業／科目
   parentId  String? // 父分类ID
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
 
   // 关系
   parent         Category?    @relation("CategoryToCategory", fields: [parentId], references: [id])
