@@ -14,7 +14,9 @@ export const dynamic = 'force-dynamic'
 
 function roleLabel(t: ReturnType<typeof createTranslator>, role: CategoryNodeRole) {
   if (role === 'COMPANY') return t('nodeRoleCompany')
+  if (role === 'PERSON') return t('nodeRolePerson')
   if (role === 'PROPERTY') return t('nodeRoleProperty')
+  if (role === 'EQUIPMENT') return t('nodeRoleEquipment')
   if (role === 'VEHICLE') return t('nodeRoleVehicle')
   if (role === 'YACHT') return t('nodeRoleYacht')
   return t('nodeRoleLedger')
@@ -22,7 +24,9 @@ function roleLabel(t: ReturnType<typeof createTranslator>, role: CategoryNodeRol
 
 function roleBadgeClass(role: CategoryNodeRole) {
   if (role === 'COMPANY') return 'bg-[#007AFF]/10 text-[#007AFF]'
+  if (role === 'PERSON') return 'bg-violet-500/10 text-violet-700'
   if (role === 'PROPERTY') return 'bg-emerald-500/10 text-emerald-700'
+  if (role === 'EQUIPMENT') return 'bg-stone-500/10 text-stone-700'
   if (role === 'VEHICLE') return 'bg-amber-500/10 text-amber-800'
   if (role === 'YACHT') return 'bg-sky-500/10 text-sky-700'
   return 'bg-gray-200 text-gray-600'
@@ -40,7 +44,9 @@ export default async function EntitiesPage() {
 
   const sections: { role: CategoryNodeRole; items: typeof entities }[] = [
     { role: 'COMPANY', items: entities.filter((e) => e.nodeRole === 'COMPANY') },
+    { role: 'PERSON', items: entities.filter((e) => e.nodeRole === 'PERSON') },
     { role: 'PROPERTY', items: entities.filter((e) => e.nodeRole === 'PROPERTY') },
+    { role: 'EQUIPMENT', items: entities.filter((e) => e.nodeRole === 'EQUIPMENT') },
     { role: 'VEHICLE', items: entities.filter((e) => e.nodeRole === 'VEHICLE') },
     { role: 'YACHT', items: entities.filter((e) => e.nodeRole === 'YACHT') },
   ]

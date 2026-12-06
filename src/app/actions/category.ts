@@ -9,6 +9,8 @@ import {
   ENTITY_NODE_ROLES,
   isAssetNodeRole,
   isEntityNodeRole,
+  isEquipmentHostRole,
+  isOwnerNodeRole,
   normalizeCategoryNodeRole,
   type CategoryNodeRole,
 } from '@/lib/categoryNodeRole'
@@ -45,7 +47,8 @@ async function validateNodeRolePlacement(
   parentId: string | null | undefined,
   t: ReturnType<typeof createTranslator>,
 ) {
-  if (!isAssetNodeRole(nodeRole) || !parentId) {
+  const needsHostCheck = isAssetNodeRole(nodeRole) || nodeRole === 'EQUIPMENT'
+  if (!needsHostCheck || !parentId) {
     return { ok: true as const }
   }
 
@@ -56,7 +59,16 @@ async function validateNodeRolePlacement(
   if (!parent) {
     return { ok: false as const, error: t('recordNotFound') }
   }
-  if (parent.nodeRole !== 'COMPANY') {
+
+  const parentRole = parent.nodeRole as CategoryNodeRole
+  if (nodeRole === 'EQUIPMENT') {
+    if (!isEquipmentHostRole(parentRole)) {
+      return { ok: false as const, error: t('equipmentMustUnderHost') }
+    }
+    return { ok: true as const }
+  }
+
+  if (!isOwnerNodeRole(parentRole)) {
     return { ok: false as const, error: t('assetMustUnderCompany') }
   }
   return { ok: true as const }
@@ -93,7 +105,7 @@ export async function getFlatCategories() {
   })
 }
 
-/** 實體一覽：COMPANY／PROPERTY／VEHICLE／YACHT */
+/** 實體一覽：COMPANY／PERSON／PROPERTY／EQUIPMENT／VEHICLE／YACHT */
 export async function getEntityCategories() {
   const entities = await prisma.category.findMany({
     where: {

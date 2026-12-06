@@ -124,7 +124,9 @@ export default function AdminTabs({ initialCategories, initialAttachments, initi
 // ---------------- 分类管理组件 ----------------
 function nodeRoleLabel(t: ReturnType<typeof createTranslator>, role: string) {
   if (role === 'COMPANY') return t('nodeRoleCompany')
+  if (role === 'PERSON') return t('nodeRolePerson')
   if (role === 'PROPERTY') return t('nodeRoleProperty')
+  if (role === 'EQUIPMENT') return t('nodeRoleEquipment')
   if (role === 'VEHICLE') return t('nodeRoleVehicle')
   if (role === 'YACHT') return t('nodeRoleYacht')
   return t('nodeRoleLedger')
@@ -132,7 +134,9 @@ function nodeRoleLabel(t: ReturnType<typeof createTranslator>, role: string) {
 
 function nodeRoleBadgeClass(role: string) {
   if (role === 'COMPANY') return 'bg-[#007AFF]/10 text-[#007AFF]'
+  if (role === 'PERSON') return 'bg-violet-500/10 text-violet-700'
   if (role === 'PROPERTY') return 'bg-emerald-500/10 text-emerald-700'
+  if (role === 'EQUIPMENT') return 'bg-stone-500/10 text-stone-700'
   if (role === 'VEHICLE') return 'bg-amber-500/10 text-amber-800'
   if (role === 'YACHT') return 'bg-sky-500/10 text-sky-700'
   return 'bg-gray-200 text-gray-600'
@@ -143,7 +147,9 @@ function NodeRoleOptions({ t }: { t: ReturnType<typeof createTranslator> }) {
     <>
       <option value="LEDGER">{t('nodeRoleLedger')}</option>
       <option value="COMPANY">{t('nodeRoleCompany')}</option>
+      <option value="PERSON">{t('nodeRolePerson')}</option>
       <option value="PROPERTY">{t('nodeRoleProperty')}</option>
+      <option value="EQUIPMENT">{t('nodeRoleEquipment')}</option>
       <option value="VEHICLE">{t('nodeRoleVehicle')}</option>
       <option value="YACHT">{t('nodeRoleYacht')}</option>
     </>
@@ -281,7 +287,13 @@ function CategoryTab({ categories, locale }: { categories: any[], locale: Locale
                 <button
                   onClick={() => {
                     setAddingSubCatTo(cat.id);
-                    setNewSubCatRole(cat.nodeRole === 'COMPANY' ? 'PROPERTY' : 'LEDGER');
+                    setNewSubCatRole(
+                      cat.nodeRole === 'COMPANY' || cat.nodeRole === 'PERSON'
+                        ? 'PROPERTY'
+                        : cat.nodeRole === 'PROPERTY'
+                          ? 'EQUIPMENT'
+                          : 'LEDGER',
+                    );
                     setFormError(null);
                   }}
                   className="text-[#007AFF] hover:text-[#0066CC] text-sm font-semibold px-2 py-1"
