@@ -12,7 +12,15 @@ import {
   canViewEntityDocuments,
   type DocumentKindValue,
   type EntityHubDocumentItem,
-} from './document'
+} from '@/lib/entityDocument'
+import {
+  canDeleteEntityContacts,
+  canViewEntityContacts,
+  canWriteEntityContacts,
+  isContactRoleKind,
+  type ContactRoleKindValue,
+  type EntityHubContactItem,
+} from '@/lib/entityContact'
 
 const HUB_LIST_LIMIT = 100
 
@@ -65,7 +73,7 @@ export type EntityHubActivityItem = {
   userName: string | null
 }
 
-export type { EntityHubDocumentItem, DocumentKindValue }
+export type { EntityHubDocumentItem, DocumentKindValue, EntityHubContactItem, ContactRoleKindValue }
 
 export type EntityHubAggregates = {
   rootCategoryId: string
@@ -74,12 +82,16 @@ export type EntityHubAggregates = {
   contracts: EntityHubContractItem[]
   activities: EntityHubActivityItem[]
   documents: EntityHubDocumentItem[]
+  contacts: EntityHubContactItem[]
   canViewRecords: boolean
   canViewContracts: boolean
   canViewActivities: boolean
   canViewDocuments: boolean
   canUploadDocuments: boolean
   canDeleteDocuments: boolean
+  canViewContacts: boolean
+  canWriteContacts: boolean
+  canDeleteContacts: boolean
 }
 
 export async function getEntityHubAggregates(
@@ -105,6 +117,9 @@ export async function getEntityHubAggregates(
   const canViewDocuments = canViewEntityDocuments(session)
   const canUploadDocuments = canUploadEntityDocuments(session)
   const canDeleteDocuments = canDeleteEntityDocuments(session)
+  const canViewContacts = canViewEntityContacts(session)
+  const canWriteContacts = canWriteEntityContacts(session)
+  const canDeleteContacts = canDeleteEntityContacts(session)
 
   const empty: EntityHubAggregates = {
     rootCategoryId: categoryId,
@@ -113,15 +128,19 @@ export async function getEntityHubAggregates(
     contracts: [],
     activities: [],
     documents: [],
+    contacts: [],
     canViewRecords,
     canViewContracts,
     canViewActivities,
     canViewDocuments,
     canUploadDocuments,
     canDeleteDocuments,
+    canViewContacts,
+    canWriteContacts,
+    canDeleteContacts,
   }
 
-  const [records, contracts, activities, documents] = await Promise.all([
+  const [records, contracts, activities, documents, contacts] = await Promise.all([
     canViewRecords
       ? prisma.record.findMany({
           where: {
@@ -181,6 +200,17 @@ export async function getEntityHubAggregates(
           },
         })
       : Promise.resolve([]),
+    canViewContacts
+      ? prisma.contact.findMany({
+          where: { categoryId: { in: subtreeIds } },
+          orderBy: [{ name: 'asc' }, { createdAt: 'desc' }],
+          take: HUB_LIST_LIMIT,
+          include: {
+            category: { select: { name: true } },
+            creator: { select: { roleName: true } },
+          },
+        })
+      : Promise.resolve([]),
   ])
 
   return {
@@ -227,6 +257,21 @@ export async function getEntityHubAggregates(
       effectiveTo: doc.effectiveTo ? doc.effectiveTo.toISOString() : null,
       uploaderName: doc.uploader?.roleName ?? null,
       createdAt: doc.createdAt.toISOString(),
+    })),
+    contacts: contacts.map((row) => ({
+      id: row.id,
+      name: row.name,
+      org: row.org,
+      roleKind: (isContactRoleKind(row.roleKind) ? row.roleKind : 'OTHER') as ContactRoleKindValue,
+      phone: row.phone,
+      email: row.email,
+      note: row.note,
+      categoryId: row.categoryId,
+      categoryName: row.category?.name ?? null,
+      contractId: row.contractId,
+      creatorName: row.creator?.roleName ?? null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
     })),
   }
 }

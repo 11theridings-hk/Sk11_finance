@@ -48,6 +48,7 @@ model User {
   recurringInstances RecurringInstance[] @relation("UserRecurringInstances")
   whatsappBindings   WhatsAppBinding[]   @relation("UserWhatsAppBindings")
   documents          Document[]          @relation("UserDocuments")
+  contacts           Contact[]           @relation("UserContacts")
 }
 
 enum CategoryNodeRole {
@@ -86,6 +87,7 @@ model Category {
   thirdActivities Activity[]  @relation("ThirdCategoryActivities")
   attachments    Attachment[] @relation("CategoryAttachments")
   documents      Document[]   @relation("CategoryDocuments")
+  contacts       Contact[]    @relation("CategoryContacts")
   recurringTemplates RecurringTemplate[] @relation("CategoryRecurringTemplates")
   subRecurringTemplates RecurringTemplate[] @relation("SubCategoryRecurringTemplates")
   thirdRecurringTemplates RecurringTemplate[] @relation("ThirdCategoryRecurringTemplates")
@@ -197,6 +199,7 @@ model Contract {
   pool          CapitalPool? @relation("CapitalPoolContracts", fields: [poolId], references: [id])
   attachments   Attachment[] @relation("ContractAttachments")
   documents     Document[]   @relation("ContractDocuments")
+  contacts      Contact[]    @relation("ContractContacts")
   memos         Memo[]       @relation("ContractMemos")
 }
 
@@ -290,6 +293,39 @@ model Document {
 
   @@index([categoryId, docKind])
   @@index([uploaderId])
+  @@index([contractId])
+}
+
+enum ContactRoleKind {
+  AUDITOR
+  LAW_FIRM
+  MAINTENANCE
+  LICENSE_AGENT
+  VENDOR
+  OTHER
+}
+
+/// Light entity contact directory (not a CRM). Anchored to Category entity nodes.
+model Contact {
+  id         String          @id @default(uuid())
+  name       String
+  org        String?
+  roleKind   ContactRoleKind @default(OTHER)
+  phone      String?
+  email      String?
+  note       String?
+  categoryId String // entity anchor (company / person / property / asset)
+  contractId String?
+  creatorId  String
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  category Category  @relation("CategoryContacts", fields: [categoryId], references: [id])
+  creator  User      @relation("UserContacts", fields: [creatorId], references: [id])
+  contract Contract? @relation("ContractContacts", fields: [contractId], references: [id])
+
+  @@index([categoryId, roleKind])
+  @@index([creatorId])
   @@index([contractId])
 }
 
