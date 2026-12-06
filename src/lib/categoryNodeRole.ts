@@ -2,6 +2,7 @@ export const CATEGORY_NODE_ROLES = [
   'COMPANY',
   'PERSON',
   'PROPERTY',
+  'EQUIPMENT',
   'VEHICLE',
   'YACHT',
   'LEDGER',
@@ -14,6 +15,7 @@ export const ENTITY_NODE_ROLES = [
   'COMPANY',
   'PERSON',
   'PROPERTY',
+  'EQUIPMENT',
   'VEHICLE',
   'YACHT',
 ] as const satisfies readonly CategoryNodeRole[]
@@ -29,6 +31,13 @@ export const ASSET_NODE_ROLES = [
   'PROPERTY',
   'VEHICLE',
   'YACHT',
+] as const satisfies readonly CategoryNodeRole[]
+
+/** Valid parents for EQUIPMENT (property first; owners also allowed). */
+export const EQUIPMENT_HOST_ROLES = [
+  'PROPERTY',
+  'COMPANY',
+  'PERSON',
 ] as const satisfies readonly CategoryNodeRole[]
 
 export function isCategoryNodeRole(value: unknown): value is CategoryNodeRole {
@@ -49,4 +58,8 @@ export function isOwnerNodeRole(role: CategoryNodeRole) {
 
 export function isAssetNodeRole(role: CategoryNodeRole) {
   return (ASSET_NODE_ROLES as readonly string[]).includes(role)
+}
+
+export function isEquipmentHostRole(role: CategoryNodeRole) {
+  return (EQUIPMENT_HOST_ROLES as readonly string[]).includes(role)
 }

@@ -70,22 +70,26 @@ export default function EntityHubClient({
       ? t('nodeRoleCompany')
       : entity.nodeRole === 'PERSON'
         ? t('nodeRolePerson')
-        : entity.nodeRole === 'VEHICLE'
-          ? t('nodeRoleVehicle')
-          : entity.nodeRole === 'YACHT'
-            ? t('nodeRoleYacht')
-            : t('nodeRoleProperty')
+        : entity.nodeRole === 'EQUIPMENT'
+          ? t('nodeRoleEquipment')
+          : entity.nodeRole === 'VEHICLE'
+            ? t('nodeRoleVehicle')
+            : entity.nodeRole === 'YACHT'
+              ? t('nodeRoleYacht')
+              : t('nodeRoleProperty')
 
   const roleBadgeClass =
     entity.nodeRole === 'COMPANY'
       ? 'bg-[#007AFF]/10 text-[#007AFF]'
       : entity.nodeRole === 'PERSON'
         ? 'bg-violet-500/10 text-violet-700'
-        : entity.nodeRole === 'VEHICLE'
-          ? 'bg-amber-500/10 text-amber-800'
-          : entity.nodeRole === 'YACHT'
-            ? 'bg-sky-500/10 text-sky-700'
-            : 'bg-emerald-500/10 text-emerald-700'
+        : entity.nodeRole === 'EQUIPMENT'
+          ? 'bg-stone-500/10 text-stone-700'
+          : entity.nodeRole === 'VEHICLE'
+            ? 'bg-amber-500/10 text-amber-800'
+            : entity.nodeRole === 'YACHT'
+              ? 'bg-sky-500/10 text-sky-700'
+              : 'bg-emerald-500/10 text-emerald-700'
 
   const normalizedKeyword = keyword.trim().toLowerCase()
 
