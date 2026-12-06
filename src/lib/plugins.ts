@@ -1,18 +1,16 @@
-export type PluginId = 'matters' | 'contracts' | 'payroll' | 'recurring'
+export type PluginId = 'matters' | 'contracts' | 'recurring'
 
 export type PluginFlags = Record<PluginId, boolean>
 
 export const PLUGIN_SETTING_KEYS: Record<PluginId, string> = {
   matters: 'plugin.matters',
   contracts: 'plugin.contracts',
-  payroll: 'plugin.payroll',
   recurring: 'plugin.recurring',
 }
 
 export const DEFAULT_PLUGIN_FLAGS: PluginFlags = {
   matters: true,
   contracts: true,
-  payroll: true,
   recurring: true,
 }
 
@@ -29,11 +27,6 @@ export const PLUGIN_META: Record<
     routePrefixes: ['/contracts'],
     zhLabel: '合約',
     enLabel: 'Contracts',
-  },
-  payroll: {
-    routePrefixes: ['/admin/payroll'],
-    zhLabel: '薪金結算',
-    enLabel: 'Payroll',
   },
   recurring: {
     routePrefixes: ['/recurring'],

@@ -88,9 +88,6 @@ export default function TopNav({
       secondaryNavItems.push({ name: t('contracts'), href: '/contracts', count: contractReminderCount })
     }
     secondaryNavItems.push({ name: t('report'), href: '/report' })
-    if (pluginFlags.payroll) {
-      secondaryNavItems.push({ name: t('payroll'), href: '/admin/payroll' })
-    }
     secondaryNavItems.push({ name: t('admin'), href: '/admin' })
   }
 

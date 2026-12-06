@@ -6,7 +6,7 @@ import { getSession, hashPassword } from './auth'
 import { getCurrentLocale } from '@/lib/locale'
 import { createTranslator } from '@/lib/i18n'
 import type { PublicLedgerRole } from '@/lib/access'
-import type { UserProfileSnapshotInput } from '@/lib/payroll/calc'
+import type { UserProfileSnapshotInput } from '@/lib/userProfile'
 import {
   normalizeContactPhoneInput,
   syncWhatsAppBindingForUser,
@@ -143,7 +143,6 @@ export async function createUser(data: CreateUserPayload) {
     }
 
     revalidatePath('/admin')
-    revalidatePath('/admin/payroll')
     return { success: true, user: saved.user }
   } catch (error: any) {
     return { success: false, error: error.message || '建立失敗' }
@@ -188,7 +187,6 @@ export async function updateUser(id: string, data: { email?: string; password?: 
 
     revalidatePath('/admin')
     revalidatePath('/')
-    revalidatePath('/admin/payroll')
     return { success: true, user }
   } catch (error: any) {
     return { success: false, error: error.message }
@@ -204,7 +202,6 @@ export async function deleteUser(id: string) {
       prisma.user.delete({ where: { id } }),
     ])
     revalidatePath('/admin')
-    revalidatePath('/admin/payroll')
     return { success: true }
   } catch (error: any) {
     return { success: false, error: error.message }

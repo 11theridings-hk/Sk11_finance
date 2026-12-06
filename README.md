@@ -1,6 +1,6 @@
 # FINNE18 - 财务收支记录程序
 
-本项目是一个侧重于手机端使用的 H5 财务收支记录程序，包含收支数据录入、资金池管理、分类管理、用户管理、薪金、活动/合约，以及报表与 PDF / 会计结算包导出。项目前端与后端均基于 Next.js (App Router) + Prisma (PostgreSQL) 打造，样式基于 Tailwind CSS，移动端优先。
+本项目是一个侧重于手机端使用的 H5 财务收支记录程序，包含收支数据录入、资金池管理、分类管理、用户管理、活动/合约，以及报表与 PDF / 会计结算包导出。项目前端与后端均基于 Next.js (App Router) + Prisma (PostgreSQL) 打造，样式基于 Tailwind CSS，移动端优先。
 
 ## 开发手册与文档
 
@@ -82,7 +82,6 @@
   - **汇出语文可选**：繁体中文或 English（仅影响 PDF / CSV / ZIP，不改变页面 UI 语言）
   - 收支：横向明细列表 PDF；会计结算包 ZIP（`00_凭証索引.csv` + `01` 正式 PDF + `02_凭証/` 可读文件名）
   - 活动 / 合约：可导出横向列表 PDF
-- **薪金（Payroll）**：管理员结算、个人薪金查阅与 PDF 工资单
 - **合约**：管理员维护；仅建立者可编辑/删除核心内容，其他管理员可加附件与备注
 - **邮件提醒（Resend）**：按环境变量收件人发送合约/公开活动到期提醒
 - **WhatsApp（可选）**：现主渠道为家用 iMac [WS-BOT](https://github.com/11theridings-hk/WS-BOT) 闸道（见 [docs/whatsapp-gateway-bridge.md](./docs/whatsapp-gateway-bridge.md)）；Meta Cloud API webhook 保留备援（[docs/whatsapp-webhooks.md](./docs/whatsapp-webhooks.md)）。互动路线见 [docs/whatsapp-interaction-roadmap.md](./docs/whatsapp-interaction-roadmap.md)

@@ -2,7 +2,6 @@ import { redirect } from 'next/navigation';
 import { getSession } from '@/app/actions/auth';
 import prisma from '@/lib/prisma';
 import ProfileTab from './ProfileTab';
-import PayrollTab from './PayrollTab';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,34 +25,23 @@ export default async function MyProfilePage(props: PageProps) {
   if (!user) redirect('/');
 
   return (
-    <div className="max-w-6xl mx-auto p-4 md:p-8">
+    <div className="max-w-3xl mx-auto p-4 md:p-8">
       <div className="mb-6">
         <h1 className="text-2xl md:text-3xl font-bold text-slate-900">
-          個人資料與薪資 / My Profile &amp; Payroll
+          個人資料 / My Profile
         </h1>
         <p className="text-slate-500 mt-1 text-sm">
-          {session.isAdmin ? '管理員檢視模式' : '您可以在此更新個人資料、確認薪資單、下載支薪證明 PDF。'}
+          {session.isAdmin ? '管理員檢視模式' : '您可以在此更新個人資料。'}
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-        <div className="lg:col-span-2">
-          <ProfileTab
-            userId={targetUserId}
-            isAdmin={!!session.isAdmin}
-            isSelf={session.userId === targetUserId}
-            userRoleName={user.roleName}
-            initial={profile ? JSON.parse(JSON.stringify(profile)) : null}
-          />
-        </div>
-        <div className="lg:col-span-3">
-          <PayrollTab
-            userId={targetUserId}
-            isAdmin={!!session.isAdmin}
-            isSelf={session.userId === targetUserId}
-          />
-        </div>
-      </div>
+      <ProfileTab
+        userId={targetUserId}
+        isAdmin={!!session.isAdmin}
+        isSelf={session.userId === targetUserId}
+        userRoleName={user.roleName}
+        initial={profile ? JSON.parse(JSON.stringify(profile)) : null}
+      />
     </div>
   );
 }

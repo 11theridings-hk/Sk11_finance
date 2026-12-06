@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, Save, User as UserIcon } from 'lucide-react';
-import { getMyProfile, saveMyProfile } from '@/app/actions/payroll';
+import { getMyProfile, saveMyProfile } from '@/app/actions/profile';
 
 export type ProfileRow = {
   userId: string;
@@ -170,7 +170,7 @@ export default function ProfileTab(props: Props) {
           <div>
             <div className="font-semibold text-slate-900">個人資料 User Profile</div>
             <div className="text-xs text-slate-500">
-              {props.isSelf ? '此資料用於支薪證明 PDF 抬頭 / 受款人資料' : `檢視用戶: ${props.userRoleName}`}
+              {props.isSelf ? '此為您的個人／受僱資料' : `檢視用戶: ${props.userRoleName}`}
             </div>
           </div>
         </div>
@@ -200,7 +200,7 @@ export default function ProfileTab(props: Props) {
         </Section>
         <Section title="身份證明文件">
           <Field label="香港身份證 HKID">
-            <input className="w-full border border-slate-300 rounded px-2 py-1.5 disabled:bg-slate-50" disabled={readonly} value={form.hkid ?? ''} onChange={(e) => onChange('hkid', e.target.value)} placeholder="A123456(7) (PDF 自動遮罩)"/>
+            <input className="w-full border border-slate-300 rounded px-2 py-1.5 disabled:bg-slate-50" disabled={readonly} value={form.hkid ?? ''} onChange={(e) => onChange('hkid', e.target.value)} placeholder="A123456(7)"/>
           </Field>
           <Field label="護照 Passport No.">
             <input className="w-full border border-slate-300 rounded px-2 py-1.5 disabled:bg-slate-50" disabled={readonly} value={form.passportNo ?? ''} onChange={(e) => onChange('passportNo', e.target.value)} />
@@ -236,7 +236,7 @@ export default function ProfileTab(props: Props) {
               disabled={!props.isAdmin}
               className="w-full border border-slate-300 rounded px-2 py-1.5 disabled:bg-slate-50"
             />
-            {!props.isAdmin && <p className="text-[11px] text-slate-500 mt-1">由管理員設定；開薪資週期時自動帶入。</p>}
+            {!props.isAdmin && <p className="text-[11px] text-slate-500 mt-1">由管理員設定。</p>}
           </Field>
           <Field label="每年年假日數 Annual Leave (days/year)">
             <ZeroFriendlyNumberInput
@@ -245,7 +245,7 @@ export default function ProfileTab(props: Props) {
               disabled={!props.isAdmin}
               className="w-full border border-slate-300 rounded px-2 py-1.5 disabled:bg-slate-50"
             />
-            {!props.isAdmin && <p className="text-[11px] text-slate-500 mt-1">由管理員設定；薪金單會顯示已用／餘額。</p>}
+            {!props.isAdmin && <p className="text-[11px] text-slate-500 mt-1">由管理員設定。</p>}
           </Field>
         </Section>
         <Section title="收款與福利">
@@ -253,7 +253,7 @@ export default function ProfileTab(props: Props) {
             <input className="w-full border border-slate-300 rounded px-2 py-1.5 disabled:bg-slate-50" disabled={readonly} value={form.bankName ?? ''} onChange={(e) => onChange('bankName', e.target.value)} placeholder="HSBC / Hang Seng"/>
           </Field>
           <Field label="帳號 Bank Account No.">
-            <input className="w-full border border-slate-300 rounded px-2 py-1.5 disabled:bg-slate-50" disabled={readonly} value={form.bankAccountNo ?? ''} onChange={(e) => onChange('bankAccountNo', e.target.value)} placeholder="PDF 顯示只保留最後 4 碼"/>
+            <input className="w-full border border-slate-300 rounded px-2 py-1.5 disabled:bg-slate-50" disabled={readonly} value={form.bankAccountNo ?? ''} onChange={(e) => onChange('bankAccountNo', e.target.value)} />
           </Field>
           <Field label="強積金 MPF No.">
             <input className="w-full border border-slate-300 rounded px-2 py-1.5 disabled:bg-slate-50" disabled={readonly} value={form.mpfAccountNo ?? ''} onChange={(e) => onChange('mpfAccountNo', e.target.value)} />
@@ -283,7 +283,7 @@ export default function ProfileTab(props: Props) {
             <input type="email" className="w-full border border-slate-300 rounded px-2 py-1.5 disabled:bg-slate-50" disabled={readonly} value={form.contactEmail ?? ''} onChange={(e) => onChange('contactEmail', e.target.value)} />
           </Field>
         </Section>
-        <Section title="緊急聯絡人 (僅存檔, 不顯示 PDF)">
+        <Section title="緊急聯絡人">
           <Field label="姓名">
             <input className="w-full border border-slate-300 rounded px-2 py-1.5 disabled:bg-slate-50" disabled={readonly} value={form.emergencyName ?? ''} onChange={(e) => onChange('emergencyName', e.target.value)}/>
           </Field>

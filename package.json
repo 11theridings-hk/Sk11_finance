@@ -6,8 +6,7 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start -H 0.0.0.0 -p $PORT",
-    "lint": "eslint .",
-    "verify:salary": "tsx scripts/verify-salary-settlement.ts"
+    "lint": "eslint ."
   },
   "dependencies": {
     "@fontsource/noto-sans-sc": "^5.3.0",
