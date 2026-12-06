@@ -14,14 +14,18 @@ import {
 import { createDocument, deleteDocument } from '@/app/actions/document'
 import { createContact, deleteContact, updateContact } from '@/app/actions/contact'
 import {
+  convertEntityHubRecurring,
   createEntityHubActivity,
   createEntityHubContract,
   createEntityHubRecord,
+  createEntityHubRecurring,
   type EntityHubActivityItem,
   type EntityHubAggregates,
   type EntityHubContractItem,
   type EntityHubRecordItem,
+  type EntityHubRecurringItem,
 } from '@/app/actions/entityHub'
+import { RECURRING_INTERVAL_PRESETS } from '@/lib/recurring'
 import {
   DOCUMENT_KINDS,
   MEMBER_VISIBLE_DOCUMENT_KINDS,
@@ -54,7 +58,7 @@ type EntityPayload = {
   childEntities: ChildEntity[]
 }
 
-type HubTab = 'accounts' | 'contracts' | 'matters' | 'documents' | 'contacts'
+type HubTab = 'accounts' | 'contracts' | 'matters' | 'recurring' | 'documents' | 'contacts'
 
 function formatShortDate(iso: string, locale: Locale) {
   const dateLocale = locale === 'en' ? 'en-HK' : 'zh-HK'
@@ -134,6 +138,15 @@ export default function EntityHubClient({
     { id: 'accounts', label: t('entityTabAccounts'), count: aggregates.records.length },
     { id: 'contracts', label: t('entityTabContracts'), count: aggregates.contracts.length },
     { id: 'matters', label: t('entityTabMatters'), count: aggregates.activities.length },
+    ...(aggregates.canViewRecurring
+      ? [
+          {
+            id: 'recurring' as const,
+            label: t('entityTabRecurring'),
+            count: aggregates.recurring.length,
+          },
+        ]
+      : []),
     { id: 'documents', label: t('entityTabDocuments'), count: aggregates.documents.length },
     { id: 'contacts', label: t('entityTabContacts'), count: aggregates.contacts.length },
   ]
@@ -219,10 +232,20 @@ export default function EntityHubClient({
     )
   }, [aggregates.contacts, roleKindFilter, normalizedKeyword])
 
+  const filteredRecurring = useMemo(() => {
+    if (!normalizedKeyword) return aggregates.recurring
+    return aggregates.recurring.filter((row) =>
+      [row.title, row.content, row.note, row.categoryPath, row.poolName, row.type]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(normalizedKeyword)),
+    )
+  }, [aggregates.recurring, normalizedKeyword])
+
   const showSearch =
     activeTab === 'accounts' ||
     activeTab === 'contracts' ||
     activeTab === 'matters' ||
+    activeTab === 'recurring' ||
     activeTab === 'documents' ||
     activeTab === 'contacts'
 
@@ -361,6 +384,11 @@ export default function EntityHubClient({
               {t('entityOpenInMatters')} →
             </Link>
           )}
+          {activeTab === 'recurring' && aggregates.canViewRecurring && (
+            <Link href="/recurring" className="text-sm font-semibold text-[#007AFF] hover:text-[#0066CC]">
+              {t('entityOpenInRecurring')} →
+            </Link>
+          )}
         </div>
       )}
 
@@ -398,6 +426,18 @@ export default function EntityHubClient({
             canCreate={aggregates.canCreateActivities}
             rows={filteredActivities}
             filteredEmpty={Boolean(normalizedKeyword) && filteredActivities.length === 0}
+          />
+        )}
+        {activeTab === 'recurring' && (
+          <RecurringPanel
+            locale={locale}
+            t={t}
+            entityId={entity.id}
+            canView={aggregates.canViewRecurring}
+            canCreate={aggregates.canCreateRecurring}
+            pools={pools}
+            rows={filteredRecurring}
+            filteredEmpty={Boolean(normalizedKeyword) && filteredRecurring.length === 0}
           />
         )}
         {activeTab === 'documents' && (
@@ -1116,6 +1156,421 @@ function MattersPanel({
           </ul>
         </div>
       )}
+    </div>
+  )
+}
+
+function RecurringPanel({
+  locale,
+  t,
+  entityId,
+  canView,
+  canCreate,
+  pools,
+  rows,
+  filteredEmpty,
+}: {
+  locale: Locale
+  t: ReturnType<typeof createTranslator>
+  entityId: string
+  canView: boolean
+  canCreate: boolean
+  pools: HubPoolOption[]
+  rows: EntityHubRecurringItem[]
+  filteredEmpty: boolean
+}) {
+  const router = useRouter()
+  const [pending, startTransition] = useTransition()
+  const [type, setType] = useState<'INCOME' | 'EXPENSE'>('EXPENSE')
+  const [title, setTitle] = useState('')
+  const [amount, setAmount] = useState('')
+  const [content, setContent] = useState('')
+  const [note, setNote] = useState('')
+  const [intervalMonths, setIntervalMonths] = useState(1)
+  const [nextDueDate, setNextDueDate] = useState(todayIsoDate)
+  const [reminderDays, setReminderDays] = useState('15')
+  const [poolId, setPoolId] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const [convertingId, setConvertingId] = useState<string | null>(null)
+  const [convertAmount, setConvertAmount] = useState('')
+  const [convertDate, setConvertDate] = useState(todayIsoDate)
+  const [convertContent, setConvertContent] = useState('')
+  const [convertNote, setConvertNote] = useState('')
+
+  const intervalLabel = (months: number) => {
+    const preset = RECURRING_INTERVAL_PRESETS.find((item) => item.months === months)
+    if (preset) return t(preset.key)
+    return locale === 'en' ? `Every ${months} months` : `每 ${months} 個月`
+  }
+
+  if (!canView) return <EmptyState message={t('entityNoPermissionRecurring')} />
+
+  function handleCreate() {
+    if (!canCreate) return
+    const numeric = Number(amount)
+    const days = Number(reminderDays)
+    if (
+      !title.trim() ||
+      !amount.trim() ||
+      !poolId ||
+      !Number.isFinite(numeric) ||
+      numeric === 0 ||
+      !Number.isFinite(days)
+    ) {
+      setError(t('fillRequiredFields'))
+      return
+    }
+
+    setError(null)
+    setMessage(null)
+    startTransition(async () => {
+      const result = await createEntityHubRecurring(entityId, {
+        type,
+        title: title.trim(),
+        content: content.trim() || undefined,
+        note: note.trim() || undefined,
+        amount: numeric,
+        intervalMonths,
+        nextDueDate,
+        reminderDays: days,
+        poolId,
+      })
+      if (!result.success) {
+        setError(result.error || t('saveFailed'))
+        return
+      }
+      setTitle('')
+      setAmount('')
+      setContent('')
+      setNote('')
+      setIntervalMonths(1)
+      setNextDueDate(todayIsoDate())
+      setReminderDays('15')
+      setMessage(t('entityRecurringSaved'))
+      router.refresh()
+    })
+  }
+
+  function startConvert(row: EntityHubRecurringItem) {
+    if (!row.openInstanceId) return
+    setConvertingId(row.openInstanceId)
+    setConvertAmount(String(Math.abs(Number(row.openAmount ?? row.amount) || 0)))
+    setConvertDate(todayIsoDate())
+    setConvertContent(row.content?.trim() || row.title)
+    setConvertNote(row.note?.trim() || '')
+    setError(null)
+    setMessage(null)
+  }
+
+  function handleConvert() {
+    if (!convertingId) return
+    const numeric = Number(convertAmount)
+    if (!convertAmount.trim() || !Number.isFinite(numeric) || numeric === 0) {
+      setError(t('fillRequiredFields'))
+      return
+    }
+
+    setError(null)
+    setMessage(null)
+    startTransition(async () => {
+      const result = await convertEntityHubRecurring(entityId, {
+        instanceId: convertingId,
+        amount: numeric,
+        content: convertContent.trim() || undefined,
+        note: convertNote.trim() || undefined,
+        date: convertDate,
+      })
+      if (!result.success) {
+        setError(result.error || t('saveFailed'))
+        return
+      }
+      setConvertingId(null)
+      setMessage(t('recurringConverted'))
+      router.refresh()
+    })
+  }
+
+  return (
+    <div className="space-y-4">
+      {canCreate && (
+        <div className="rounded-3xl border border-gray-100 bg-white px-5 py-4">
+          <div className="mb-1 text-sm font-semibold text-gray-900">{t('entityAddRecurring')}</div>
+          <p className="mb-3 text-xs text-gray-400">{t('entityCategoryPrefillHint')}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex gap-2 sm:col-span-2">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setType('EXPENSE')}
+                className={`rounded-xl px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-60 ${
+                  type === 'EXPENSE'
+                    ? 'bg-rose-500/10 text-rose-700'
+                    : 'bg-[#F2F2F7] text-gray-600'
+                }`}
+              >
+                {t('expense')}
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setType('INCOME')}
+                className={`rounded-xl px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-60 ${
+                  type === 'INCOME'
+                    ? 'bg-emerald-500/10 text-emerald-700'
+                    : 'bg-[#F2F2F7] text-gray-600'
+                }`}
+              >
+                {t('income')}
+              </button>
+            </div>
+            <label className="block text-sm text-gray-600 sm:col-span-2">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('documentTitle')}</span>
+              <input
+                type="text"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder={t('activityTitle')}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 placeholder:text-gray-400 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('amount')}</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('pool')}</span>
+              <select
+                value={poolId}
+                onChange={(event) => setPoolId(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              >
+                <option value="">—</option>
+                {pools.map((pool) => (
+                  <option key={pool.id} value={pool.id}>
+                    {pool.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('recurringInterval')}</span>
+              <select
+                value={intervalMonths}
+                onChange={(event) => setIntervalMonths(Number(event.target.value))}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              >
+                {RECURRING_INTERVAL_PRESETS.map((preset) => (
+                  <option key={preset.months} value={preset.months}>
+                    {t(preset.key)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('nextDueDate')}</span>
+              <input
+                type="date"
+                value={nextDueDate}
+                onChange={(event) => setNextDueDate(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('reminderDays')}</span>
+              <input
+                type="number"
+                min="0"
+                value={reminderDays}
+                onChange={(event) => setReminderDays(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('note')}</span>
+              <input
+                type="text"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600 sm:col-span-2">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('content')}</span>
+              <input
+                type="text"
+                value={content}
+                onChange={(event) => setContent(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+          </div>
+          {error && !convertingId ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
+          {message && !convertingId ? (
+            <p className="mt-3 text-sm text-[#34C759]">{message}</p>
+          ) : null}
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={handleCreate}
+              disabled={pending || !title.trim() || !poolId}
+              className="rounded-xl bg-[#007AFF] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#0066D6] disabled:opacity-50"
+            >
+              {pending ? t('submitting') : t('entityAddRecurring')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {convertingId ? (
+        <div className="rounded-3xl border border-[#34C759]/30 bg-white px-5 py-4">
+          <div className="mb-1 text-sm font-semibold text-gray-900">{t('entityConvertToRecord')}</div>
+          <p className="mb-3 text-xs text-gray-400">{t('entityCategoryPrefillHint')}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('amount')}</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={convertAmount}
+                onChange={(event) => setConvertAmount(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('date')}</span>
+              <input
+                type="date"
+                value={convertDate}
+                onChange={(event) => setConvertDate(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600 sm:col-span-2">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('content')}</span>
+              <input
+                type="text"
+                value={convertContent}
+                onChange={(event) => setConvertContent(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="block text-sm text-gray-600 sm:col-span-2">
+              <span className="mb-1.5 block font-medium text-gray-700">{t('note')}</span>
+              <input
+                type="text"
+                value={convertNote}
+                onChange={(event) => setConvertNote(event.target.value)}
+                disabled={pending}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-[#007AFF]/30 focus:ring-2 disabled:opacity-60"
+              />
+            </label>
+          </div>
+          {error ? <p className="mt-3 text-sm text-rose-600">{error}</p> : null}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleConvert}
+              disabled={pending}
+              className="rounded-xl bg-[#34C759] px-5 py-2.5 text-sm font-semibold text-white shadow-sm disabled:opacity-50"
+            >
+              {pending ? t('submitting') : t('entityConvertToRecord')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConvertingId(null)}
+              disabled={pending}
+              className="rounded-xl bg-gray-100 px-5 py-2.5 text-sm font-semibold text-gray-700 disabled:opacity-50"
+            >
+              {t('cancel')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {rows.length === 0 ? (
+        <EmptyState
+          message={filteredEmpty ? t('entityHubSearchNoResults') : t('entityNoRecurring')}
+        />
+      ) : (
+        <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white">
+          <ul className="divide-y divide-gray-100">
+            {rows.map((row) => (
+              <li key={row.id} className="px-4 py-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-gray-900">{row.title}</span>
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                          row.type === 'INCOME'
+                            ? 'bg-emerald-500/10 text-emerald-700'
+                            : 'bg-rose-500/10 text-rose-700'
+                        }`}
+                      >
+                        {row.type === 'INCOME' ? t('income') : t('expense')}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-xs text-gray-500">
+                      {intervalLabel(row.intervalMonths)} · {t('nextDueDate')}:{' '}
+                      {formatShortDate(row.nextDueDate, locale)}
+                      {row.categoryPath ? ` · ${row.categoryPath}` : ''}
+                      {row.poolName ? ` · ${row.poolName}` : ''}
+                    </div>
+                    <div className="mt-1 text-sm font-semibold tabular-nums text-gray-900">
+                      {formatCurrency(locale, Math.abs(Number(row.openAmount ?? row.amount) || 0))}
+                    </div>
+                    {row.content?.trim() ? (
+                      <div className="mt-0.5 truncate text-xs text-gray-400">{row.content}</div>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    {row.openInstanceId ? (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => startConvert(row)}
+                        className="rounded-xl bg-[#34C759] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        {t('entityConvertToRecord')}
+                      </button>
+                    ) : null}
+                    <Link
+                      href={`/recurring?open=${encodeURIComponent(row.id)}`}
+                      className="rounded-xl bg-[#F2F2F7] px-3 py-2 text-xs font-semibold text-[#007AFF]"
+                    >
+                      {t('detail')} →
+                    </Link>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {message && convertingId === null && !canCreate ? (
+        <p className="text-sm text-[#34C759]">{message}</p>
+      ) : null}
     </div>
   )
 }

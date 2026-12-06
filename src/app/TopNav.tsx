@@ -59,32 +59,44 @@ export default function TopNav({
   const [isDesktopMoreOpen, setIsDesktopMoreOpen] = useState(false)
   const desktopMoreRef = useRef<HTMLDivElement>(null)
 
+  // Primary bar stays lean: day-to-day surfaces only. Full modules stay under More / Hub.
   const primaryNavItems: NavItem[] = []
-
-  if (hasPublicLedgerAccess(session)) {
-    primaryNavItems.push({ name: t('publicLedger'), href: '/' })
-  }
 
   primaryNavItems.push({ name: t('privateLedger'), href: '/private-ledger' })
 
-  // Keep Entities on the main bar (not buried under More) so company/property hubs are easy to find.
   if (session) {
     primaryNavItems.push({ name: t('entities'), href: '/entities' })
   }
 
+  const secondaryNavItems: NavItem[] = []
+
+  if (hasPublicLedgerAccess(session)) {
+    secondaryNavItems.push({ name: t('publicLedger'), href: '/' })
+  }
+
   if (pluginFlags.matters) {
-    primaryNavItems.push({ name: t('activities'), href: '/activities', count: activityReminderCount })
+    secondaryNavItems.push({
+      name: t('activities'),
+      href: '/activities',
+      count: activityReminderCount,
+    })
   }
 
   if (hasPublicLedgerAccess(session) && pluginFlags.recurring) {
-    primaryNavItems.push({ name: t('recurring'), href: '/recurring', count: recurringReminderCount })
+    secondaryNavItems.push({
+      name: t('recurring'),
+      href: '/recurring',
+      count: recurringReminderCount,
+    })
   }
 
   if (session) {
-    primaryNavItems.push({ name: t('personalProfile'), href: `/my-profile/${session.userId}` })
+    // Keep /my-profile route + UserProfile models; only demote from primary nav.
+    secondaryNavItems.push({
+      name: t('personalProfile'),
+      href: `/my-profile/${session.userId}`,
+    })
   }
-
-  const secondaryNavItems: NavItem[] = []
 
   if (session?.isAdmin) {
     secondaryNavItems.push({ name: t('review'), href: '/review', count: pendingCount })
