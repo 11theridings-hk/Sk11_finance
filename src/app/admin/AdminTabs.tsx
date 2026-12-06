@@ -125,13 +125,29 @@ export default function AdminTabs({ initialCategories, initialAttachments, initi
 function nodeRoleLabel(t: ReturnType<typeof createTranslator>, role: string) {
   if (role === 'COMPANY') return t('nodeRoleCompany')
   if (role === 'PROPERTY') return t('nodeRoleProperty')
+  if (role === 'VEHICLE') return t('nodeRoleVehicle')
+  if (role === 'YACHT') return t('nodeRoleYacht')
   return t('nodeRoleLedger')
 }
 
 function nodeRoleBadgeClass(role: string) {
   if (role === 'COMPANY') return 'bg-[#007AFF]/10 text-[#007AFF]'
   if (role === 'PROPERTY') return 'bg-emerald-500/10 text-emerald-700'
+  if (role === 'VEHICLE') return 'bg-amber-500/10 text-amber-800'
+  if (role === 'YACHT') return 'bg-sky-500/10 text-sky-700'
   return 'bg-gray-200 text-gray-600'
+}
+
+function NodeRoleOptions({ t }: { t: ReturnType<typeof createTranslator> }) {
+  return (
+    <>
+      <option value="LEDGER">{t('nodeRoleLedger')}</option>
+      <option value="COMPANY">{t('nodeRoleCompany')}</option>
+      <option value="PROPERTY">{t('nodeRoleProperty')}</option>
+      <option value="VEHICLE">{t('nodeRoleVehicle')}</option>
+      <option value="YACHT">{t('nodeRoleYacht')}</option>
+    </>
+  )
 }
 
 function CategoryTab({ categories, locale }: { categories: any[], locale: Locale }) {
@@ -221,9 +237,7 @@ function CategoryTab({ categories, locale }: { categories: any[], locale: Locale
               className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-900"
               aria-label={t('nodeRole')}
             >
-              <option value="LEDGER">{t('nodeRoleLedger')}</option>
-              <option value="COMPANY">{t('nodeRoleCompany')}</option>
-              <option value="PROPERTY">{t('nodeRoleProperty')}</option>
+              <NodeRoleOptions t={t} />
             </select>
             <button
               onClick={() => handleSaveEdit(cat.id, cat.type)}
@@ -305,9 +319,7 @@ function CategoryTab({ categories, locale }: { categories: any[], locale: Locale
               className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-900"
               aria-label={t('nodeRole')}
             >
-              <option value="LEDGER">{t('nodeRoleLedger')}</option>
-              <option value="COMPANY">{t('nodeRoleCompany')}</option>
-              <option value="PROPERTY">{t('nodeRoleProperty')}</option>
+              <NodeRoleOptions t={t} />
             </select>
             <button
               onClick={() => handleCreateSub(cat.id)}
@@ -370,9 +382,7 @@ function CategoryTab({ categories, locale }: { categories: any[], locale: Locale
           className="px-4 py-3 bg-white border-transparent rounded-xl focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30 focus:border-[#007AFF] text-sm text-gray-900"
           aria-label={t('nodeRole')}
         >
-          <option value="LEDGER">{t('nodeRoleLedger')}</option>
-          <option value="COMPANY">{t('nodeRoleCompany')}</option>
-          <option value="PROPERTY">{t('nodeRoleProperty')}</option>
+          <NodeRoleOptions t={t} />
         </select>
         <button
           onClick={handleCreateMain}

@@ -6,6 +6,8 @@ import { getSession } from './auth'
 import { getCurrentLocale } from '@/lib/locale'
 import { createTranslator } from '@/lib/i18n'
 import {
+  ENTITY_NODE_ROLES,
+  isAssetNodeRole,
   isEntityNodeRole,
   normalizeCategoryNodeRole,
   type CategoryNodeRole,
@@ -43,7 +45,7 @@ async function validateNodeRolePlacement(
   parentId: string | null | undefined,
   t: ReturnType<typeof createTranslator>,
 ) {
-  if (nodeRole !== 'PROPERTY' || !parentId) {
+  if (!isAssetNodeRole(nodeRole) || !parentId) {
     return { ok: true as const }
   }
 
@@ -55,7 +57,7 @@ async function validateNodeRolePlacement(
     return { ok: false as const, error: t('recordNotFound') }
   }
   if (parent.nodeRole !== 'COMPANY') {
-    return { ok: false as const, error: t('propertyMustUnderCompany') }
+    return { ok: false as const, error: t('assetMustUnderCompany') }
   }
   return { ok: true as const }
 }
@@ -91,11 +93,11 @@ export async function getFlatCategories() {
   })
 }
 
-/** 實體一覽：僅 COMPANY／PROPERTY */
+/** 實體一覽：COMPANY／PROPERTY／VEHICLE／YACHT */
 export async function getEntityCategories() {
   const entities = await prisma.category.findMany({
     where: {
-      nodeRole: { in: ['COMPANY', 'PROPERTY'] },
+      nodeRole: { in: [...ENTITY_NODE_ROLES] },
     },
     include: {
       parent: {
@@ -136,7 +138,7 @@ export async function getEntityCategoryById(categoryId: string) {
         select: { id: true, name: true, nodeRole: true },
       },
       children: {
-        where: { nodeRole: { in: ['COMPANY', 'PROPERTY'] } },
+        where: { nodeRole: { in: [...ENTITY_NODE_ROLES] } },
         select: { id: true, name: true, nodeRole: true },
         orderBy: { createdAt: 'asc' },
       },

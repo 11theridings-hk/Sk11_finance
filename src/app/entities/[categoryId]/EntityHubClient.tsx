@@ -41,7 +41,22 @@ export default function EntityHubClient({
   ]
 
   const roleLabel =
-    entity.nodeRole === 'COMPANY' ? t('nodeRoleCompany') : t('nodeRoleProperty')
+    entity.nodeRole === 'COMPANY'
+      ? t('nodeRoleCompany')
+      : entity.nodeRole === 'VEHICLE'
+        ? t('nodeRoleVehicle')
+        : entity.nodeRole === 'YACHT'
+          ? t('nodeRoleYacht')
+          : t('nodeRoleProperty')
+
+  const roleBadgeClass =
+    entity.nodeRole === 'COMPANY'
+      ? 'bg-[#007AFF]/10 text-[#007AFF]'
+      : entity.nodeRole === 'VEHICLE'
+        ? 'bg-amber-500/10 text-amber-800'
+        : entity.nodeRole === 'YACHT'
+          ? 'bg-sky-500/10 text-sky-700'
+          : 'bg-emerald-500/10 text-emerald-700'
 
   return (
     <div>
@@ -57,13 +72,7 @@ export default function EntityHubClient({
       <div className="mb-6 rounded-3xl border border-gray-100 bg-white px-5 py-5">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-2xl font-semibold text-gray-900">{entity.name}</h1>
-          <span
-            className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
-              entity.nodeRole === 'COMPANY'
-                ? 'bg-[#007AFF]/10 text-[#007AFF]'
-                : 'bg-emerald-500/10 text-emerald-700'
-            }`}
-          >
+          <span className={`rounded-lg px-2 py-1 text-[10px] font-bold ${roleBadgeClass}`}>
             {roleLabel}
           </span>
         </div>
