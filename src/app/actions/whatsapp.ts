@@ -11,6 +11,8 @@ import {
   type AllowedPhonesSource,
 } from '@/lib/whatsapp/allowlist'
 import { fetchGatewayWhatsAppGroups } from '@/lib/whatsapp/gatewayGroups'
+import { fetchWhatappbotGatewayStatus, type WhatappbotGatewayStatus } from '@/lib/whatsapp/gatewayClient'
+import { syncWhatappbotRouting } from '@/lib/whatsapp/routingSync'
 import {
   getWhatsAppReminderGroups,
   normalizeGroupJid,
@@ -28,6 +30,13 @@ export type WhatsAppAllowlistSnapshot = {
 }
 
 export type { WhatsAppGroupTarget }
+export type { WhatappbotGatewayStatus }
+
+async function routingWarningAfterSave(): Promise<string | undefined> {
+  const result = await syncWhatappbotRouting()
+  if (result.ok) return undefined
+  return (result.error || 'routing_sync_failed').slice(0, 300)
+}
 
 /**
  * 管理員：讀取已儲存的提醒／廣播目標群組。
@@ -43,7 +52,8 @@ export async function listWhatsAppReminderGroups(): Promise<WhatsAppGroupTarget[
 }
 
 /**
- * 管理員：從 WS-BOT 閘道載入群組清單（GET /api/groups）。
+ * 管理員：讀 Whatappbot 專案路由已登記的群組（GET /v1/routing）。
+ * 閘道不會列出手機上的全部群組。
  */
 export async function loadWhatsAppGroupsFromGateway() {
   const session = await getSession()
@@ -87,8 +97,9 @@ export async function updateWhatsAppReminderGroups(groups: WhatsAppGroupTarget[]
 
   try {
     const saved = await saveWhatsAppReminderGroups(groups)
+    const routingWarning = await routingWarningAfterSave()
     revalidatePath('/admin')
-    return { success: true as const, groups: saved }
+    return { success: true as const, groups: saved, routingWarning }
   } catch (error: unknown) {
     return {
       success: false as const,
@@ -116,15 +127,17 @@ export async function addWhatsAppReminderGroup(jid: string, name?: string) {
   try {
     const current = await getWhatsAppReminderGroups()
     if (current.some((g) => g.jid === normalized)) {
-      return { success: true as const, groups: current }
+      const routingWarning = await routingWarningAfterSave()
+      return { success: true as const, groups: current, routingWarning }
     }
     const label = (name || '').trim() || normalized
     const saved = await saveWhatsAppReminderGroups([
       ...current,
       { jid: normalized, name: label },
     ])
+    const routingWarning = await routingWarningAfterSave()
     revalidatePath('/admin')
-    return { success: true as const, groups: saved }
+    return { success: true as const, groups: saved, routingWarning }
   } catch (error: unknown) {
     return {
       success: false as const,
@@ -154,8 +167,9 @@ export async function removeWhatsAppReminderGroup(jid: string) {
     const saved = await saveWhatsAppReminderGroups(
       current.filter((g) => g.jid !== normalized),
     )
+    const routingWarning = await routingWarningAfterSave()
     revalidatePath('/admin')
-    return { success: true as const, groups: saved }
+    return { success: true as const, groups: saved, routingWarning }
   } catch (error: unknown) {
     return {
       success: false as const,
@@ -197,8 +211,9 @@ export async function updateWhatsAppAllowlist(phones: string[]) {
 
   try {
     const saved = await saveWhatsAppAllowedPhones(phones)
+    const routingWarning = await routingWarningAfterSave()
     revalidatePath('/admin')
-    return { success: true as const, phones: saved }
+    return { success: true as const, phones: saved, routingWarning }
   } catch (error: unknown) {
     return {
       success: false as const,
@@ -226,11 +241,13 @@ export async function addWhatsAppAllowlistPhone(phone: string) {
   try {
     const current = await getWhatsAppAllowedPhones()
     if (current.phones.includes(phoneE164)) {
-      return { success: true as const, phones: current.phones }
+      const routingWarning = await routingWarningAfterSave()
+      return { success: true as const, phones: current.phones, routingWarning }
     }
     const saved = await saveWhatsAppAllowedPhones([...current.phones, phoneE164])
+    const routingWarning = await routingWarningAfterSave()
     revalidatePath('/admin')
-    return { success: true as const, phones: saved }
+    return { success: true as const, phones: saved, routingWarning }
   } catch (error: unknown) {
     return {
       success: false as const,
@@ -259,8 +276,9 @@ export async function removeWhatsAppAllowlistPhone(phone: string) {
     const current = await getWhatsAppAllowedPhones()
     const next = current.phones.filter((p) => p !== phoneE164)
     const saved = await saveWhatsAppAllowedPhones(next)
+    const routingWarning = await routingWarningAfterSave()
     revalidatePath('/admin')
-    return { success: true as const, phones: saved }
+    return { success: true as const, phones: saved, routingWarning }
   } catch (error: unknown) {
     return {
       success: false as const,
@@ -377,6 +395,44 @@ export async function listWhatsAppMessageLogsAction(limit = 80): Promise<WhatsAp
   } catch {
     return []
   }
+}
+
+/**
+ * 管理員：Whatappbot 健康狀態（不含 token）。GET /v1/health。
+ */
+export async function getWhatappbotGatewayStatus(): Promise<WhatappbotGatewayStatus> {
+  const session = await getSession()
+  if (!session?.isAdmin) {
+    return {
+      configured: false,
+      inboundConfigured: false,
+      provider: 'none',
+      gatewayHost: null,
+      healthOk: null,
+      agentConnected: null,
+    }
+  }
+  return fetchWhatappbotGatewayStatus()
+}
+
+/**
+ * 管理員：把目前 SK11 白名單與提醒群組寫入 Whatappbot 路由。
+ */
+export async function publishWhatsAppGatewayRouting() {
+  const session = await getSession()
+  const locale = await getCurrentLocale()
+  const t = createTranslator(locale)
+  if (!session?.isAdmin) {
+    return { success: false as const, error: t('unauthorized') }
+  }
+  const result = await syncWhatappbotRouting()
+  if (!result.ok) {
+    return {
+      success: false as const,
+      error: result.error || t('whatsappRoutingPublishFail'),
+    }
+  }
+  return { success: true as const, skipped: Boolean(result.skipped) }
 }
 
 export async function clearWhatsAppMessageLogsAction() {

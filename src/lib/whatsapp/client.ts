@@ -1,11 +1,19 @@
 import {
   getWhatsAppConfig,
   graphMessagesUrl,
-  gatewaySendUrl,
   isWhatsAppOutboundReady,
   type WhatsAppConfig,
 } from './config'
+import { enqueueWhatappbotText } from './gatewayClient'
+import type { MessagePriority } from './gatewayProtocol'
 import { logWhatsAppMessage } from './messageLog'
+
+export type SendWhatsAppOptions = {
+  /** Whatappbot queue priority. Replies use conversation; reminders use broadcast. */
+  priority?: MessagePriority
+  /** Stable key so a retry does not enqueue a second job. */
+  idempotencyKey?: string
+}
 
 export type SendTextResult = {
   ok: boolean
@@ -49,41 +57,18 @@ async function sendViaCloud(config: WhatsAppConfig, toDigits: string, text: stri
 }
 
 async function sendViaGateway(
-  config: WhatsAppConfig,
   to: string,
   text: string,
+  options?: SendWhatsAppOptions,
 ): Promise<SendTextResult> {
-  try {
-    const res = await fetch(gatewaySendUrl(config), {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${config.bridgeSecret}`,
-        'Content-Type': 'application/json',
-      },
-      // 群組傳完整 JID（…@g.us）；私人可傳純數字或 …@c.us
-      body: JSON.stringify({ to, body: text }),
-    })
-
-    const json = (await res.json().catch(() => ({}))) as {
-      ok?: boolean
-      messageId?: string
-      error?: string
-    }
-
-    if (!res.ok || !json.ok) {
-      return {
-        ok: false,
-        error: json?.error || `Gateway HTTP ${res.status}`,
-      }
-    }
-
-    return { ok: true, messageId: json.messageId }
-  } catch (e: unknown) {
-    return {
-      ok: false,
-      error: e instanceof Error ? e.message : 'Failed to send via WhatsApp gateway',
-    }
-  }
+  const queued = await enqueueWhatappbotText({
+    to,
+    text,
+    priority: options?.priority || 'system',
+    idempotencyKey: options?.idempotencyKey,
+  })
+  if (!queued.ok) return { ok: false, error: queued.error }
+  return { ok: true, messageId: queued.messageId }
 }
 
 function resolveOutboundRecipient(to: string): { kind: 'phone' | 'group'; value: string } | null {
@@ -103,10 +88,15 @@ function resolveOutboundRecipient(to: string): { kind: 'phone' | 'group'; value:
 }
 
 /**
- * 發送純文字。依 WHATSAPP_PROVIDER / 自動偵測走 gateway（WS-BOT）或 Meta Cloud API。
+ * 發送純文字。gateway 會把訊息排進 Whatappbot（POST /v1/messages），由本機 agent 租用後送出。
+ * cloud 仍走 Meta Graph API。
  * to：收件人電話（E.164 純數字）或群組 JID（…@g.us）。群組僅 gateway 支援。
  */
-export async function sendWhatsAppText(to: string, body: string): Promise<SendTextResult> {
+export async function sendWhatsAppText(
+  to: string,
+  body: string,
+  options?: SendWhatsAppOptions,
+): Promise<SendTextResult> {
   const config = getWhatsAppConfig()
   if (!isWhatsAppOutboundReady(config)) {
     const result = { ok: false as const, error: 'WhatsApp outbound not configured' }
@@ -143,10 +133,10 @@ export async function sendWhatsAppText(to: string, body: string): Promise<SendTe
     if (config.provider !== 'gateway') {
       result = { ok: false, error: 'Group send requires WHATSAPP_PROVIDER=gateway' }
     } else {
-      result = await sendViaGateway(config, recipient.value, text)
+      result = await sendViaGateway(recipient.value, text, options)
     }
   } else if (config.provider === 'gateway') {
-    result = await sendViaGateway(config, recipient.value, text)
+    result = await sendViaGateway(recipient.value, text, options)
   } else {
     result = await sendViaCloud(config, recipient.value, text)
   }
@@ -159,7 +149,11 @@ export async function sendWhatsAppText(to: string, body: string): Promise<SendTe
     status: result.ok ? 'OK' : 'FAILED',
     error: result.error || null,
     messageId: result.messageId || null,
-    meta: { provider: config.provider, recipientKind: recipient.kind },
+    meta: {
+      provider: config.provider,
+      recipientKind: recipient.kind,
+      priority: options?.priority || null,
+    },
   })
   return result
 }

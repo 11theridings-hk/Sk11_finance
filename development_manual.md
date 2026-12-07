@@ -46,7 +46,13 @@
   - 流程：`公帳`／傳圖 → 類型按鈕 → 分類 List → 金額／備註／附件 → 是否 OCR → 確認入帳。
   - 手填優先、OCR 補缺；確認前不寫庫。
   - 規格與 checklist：[`docs/whatsapp-interaction-roadmap.md`](./docs/whatsapp-interaction-roadmap.md) §4.1。
-- **[2026-09-25] WhatsApp WS-BOT 閘道（現階段主渠道）**:
+- **[2026-12-07] WhatsApp Whatappbot 雲端閘道（現階段主渠道）**:
+  - 出站改為 `POST {WA_GATEWAY_BASE_URL}/v1/messages`（專案 Bearer `WA_PROJECT_TOKEN`）。本機 agent 只租用出站任務。
+  - 入站改為 `POST /api/webhooks/whatappbot`（`x-wa-timestamp` + `x-wa-signature`，密鑰 `WA_INBOUND_WEBHOOK_SECRET`）。回覆由 SK11 再排隊，不再靠舊端點回傳 `reply`。
+  - 舊 `WHATSAPP_BRIDGE_SECRET` / `POST /api/internal/whatsapp/inbound` 在 gateway 模式下回 410。不要重裝 WS-BOT。
+  - 白名單與提醒群組儲存時 `PUT /v1/routing`。閘道沒有列出全部群組的 API。
+  - 說明：[`docs/whatsapp-gateway-bridge.md`](./docs/whatsapp-gateway-bridge.md)。
+- **[2026-09-25] WhatsApp WS-BOT 閘道（已由 Whatappbot 取代）**:
   - 因 Meta 審批受阻，主渠道改為 [WS-BOT](https://github.com/11theridings-hk/WS-BOT)（wwebjs，家用 iMac + Tunnel）。
   - SK11：`POST /api/internal/whatsapp/inbound`；出站可走 `WHATSAPP_GATEWAY_URL`。
   - Meta Cloud API 程式保留，審過後可 `WHATSAPP_PROVIDER=cloud`。
@@ -56,7 +62,7 @@
   - 非白名單來電不回覆；WS-BOT 僅登入／QR，不放白名單 UI。
   - 說明：[`docs/whatsapp-webhooks.md`](./docs/whatsapp-webhooks.md)。
 - **[2026-09-25] WhatsApp 提醒目標群組（管理後台）**:
-  - 管理後台可選／手入群組 JID（`…@g.us`）；優先從閘道 `GET /api/groups` 載入。
+  - 管理後台可手入群組 JID（`…@g.us`）。2026-12-07 起從閘道讀取的是 `GET /v1/routing` 已登記群組，不是舊的 `GET /api/groups`。
   - 每日提醒 cron 會發到已存群組＋`WHATSAPP_REMINDER_PHONES`。
   - 說明：[`docs/whatsapp-gateway-bridge.md`](./docs/whatsapp-gateway-bridge.md)。
 - **[2026-09-25] WhatsApp LLM 進出站＋報表 PDF 連結**:
