@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { sendWhatsAppText } from './client'
 import { getWhatsAppConfig, isWhatsAppOutboundReady } from './config'
 import { getWhatsAppReminderGroups } from './groups'
@@ -53,8 +54,14 @@ export async function sendWhatsAppReminder(input: {
   let failed = 0
   const errors: string[] = []
 
+  const day = new Date().toISOString().slice(0, 10)
+  const digest = createHash('sha256').update(text).digest('hex').slice(0, 12)
+
   for (const phone of phones) {
-    const result = await sendWhatsAppText(phone, text)
+    const result = await sendWhatsAppText(phone, text, {
+      priority: 'broadcast',
+      idempotencyKey: `broadcast-${day}-${phone}-${digest}`,
+    })
     if (result.ok) sent += 1
     else {
       failed += 1
@@ -63,7 +70,11 @@ export async function sendWhatsAppReminder(input: {
   }
 
   for (const group of groups) {
-    const result = await sendWhatsAppText(group.jid, text)
+    const safeJid = group.jid.replace(/[^\w.@-]/g, '').slice(0, 80)
+    const result = await sendWhatsAppText(group.jid, text, {
+      priority: 'broadcast',
+      idempotencyKey: `broadcast-${day}-${safeJid}-${digest}`,
+    })
     if (result.ok) sent += 1
     else {
       failed += 1

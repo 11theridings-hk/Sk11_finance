@@ -6,13 +6,14 @@ import { logWhatsAppMessage } from './messageLog'
 
 /**
  * 處理一則入站文字，回傳應回覆用戶的訊息（不含發送）。
- * Meta webhook 與 WS-BOT 閘道入站 API 共用。
+ * Meta webhook 與 Whatappbot 入站共用。
  *
- * 回傳 null = 不應回覆（非白名單等）；閘道／webhook 須略過發送。
+ * 回傳 null = 不應回覆（非白名單等）；呼叫端須略過發送。
  */
 export async function processWhatsAppInboundText(
   from: string,
   text: string,
+  options?: { messageId?: string },
 ): Promise<string | null> {
   const peer = String(from || '').replace(/\D/g, '') || String(from || '')
   const { actor, reason, silent } = await resolveWhatsAppActor(from)
@@ -24,6 +25,7 @@ export async function processWhatsAppInboundText(
       body: text,
       status: 'DENIED',
       error: reason || 'unauthorized',
+      messageId: options?.messageId,
     })
     if (silent) return null
     const locale = detectWhatsAppLocale(text)
@@ -47,6 +49,7 @@ export async function processWhatsAppInboundText(
     peer,
     body: text,
     status: 'OK',
+    messageId: options?.messageId,
     meta: { userId: actor.userId },
   })
 

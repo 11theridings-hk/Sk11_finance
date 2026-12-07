@@ -20,7 +20,7 @@ export const runtime = 'nodejs'
  * Callback URL：https://<你的網域>/api/webhooks/whatsapp
  * Verify Token：與環境變數 WHATSAPP_VERIFY_TOKEN 相同
  *
- * 現階段主渠道可為 WS-BOT 閘道；此端點保留供 Meta 審批通過後使用。
+ * 現階段主渠道是 Whatappbot（/api/webhooks/whatappbot）；此端點保留供 Meta 審批通過後使用。
  */
 export async function GET(request: Request) {
   const config = getWhatsAppConfig()
@@ -85,7 +85,9 @@ export async function POST(request: Request) {
 
   for (const msg of inbound) {
     try {
-      const reply = await processWhatsAppInboundText(msg.from, msg.text)
+      const reply = await processWhatsAppInboundText(msg.from, msg.text, {
+        messageId: msg.messageId,
+      })
       // null = 非白名單等，保持沉默（唔答）
       if (!reply) continue
       const sent = await sendWhatsAppText(msg.from, reply)

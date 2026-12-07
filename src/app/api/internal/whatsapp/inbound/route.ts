@@ -20,16 +20,24 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 /**
- * WS-BOT（wwebjs 閘道）入站。
- * POST /api/internal/whatsapp/inbound
- * Authorization: Bearer $WHATSAPP_BRIDGE_SECRET
- * Body: { from, text, messageId? } → { ok, reply }
+ * Retired WS-BOT callback. Whatappbot does not call this route.
+ * Inbound for the cloud gateway is POST /api/webhooks/whatappbot.
  *
- * 閘道負責把 reply 發回 WhatsApp；此端點不呼叫 send。
- * reply 為 null 時表示不應回覆（非白名單）；閘道必須略過發送。
+ * Once Whatappbot is configured, this endpoint refuses the old
+ * "return reply and let WS-BOT send it" protocol.
  */
 export async function POST(request: Request) {
   const config = getWhatsAppConfig()
+  if (config.provider === 'gateway' || config.projectToken) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'WS-BOT inbound is retired. Whatappbot posts to /api/webhooks/whatappbot.',
+      },
+      { status: 410 },
+    )
+  }
+
   if (!config.bridgeSecret) {
     return NextResponse.json(
       { ok: false, error: 'WHATSAPP_BRIDGE_SECRET not configured' },

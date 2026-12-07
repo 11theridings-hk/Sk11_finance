@@ -97,6 +97,20 @@ export async function logWhatsAppMessage(input: {
   }
 }
 
+export async function hasWhatsAppInboundEvent(messageId: string): Promise<boolean> {
+  const id = String(messageId || '').trim()
+  if (!id) return false
+  try {
+    const row = await prisma.whatsAppMessageLog.findFirst({
+      where: { messageId: id.slice(0, 200), direction: 'IN' },
+      select: { id: true },
+    })
+    return Boolean(row)
+  } catch {
+    return false
+  }
+}
+
 export async function listWhatsAppMessageLogs(limit = 80): Promise<WhatsAppMessageLogRow[]> {
   const take = Math.min(200, Math.max(10, limit))
   return prisma.whatsAppMessageLog.findMany({

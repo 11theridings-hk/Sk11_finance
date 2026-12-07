@@ -29,9 +29,12 @@ import {
   removeWhatsAppReminderGroup,
   listWhatsAppMessageLogsAction,
   clearWhatsAppMessageLogsAction,
+  getWhatappbotGatewayStatus,
+  publishWhatsAppGatewayRouting,
   type WhatsAppAllowlistSnapshot,
   type WhatsAppGroupTarget,
   type WhatsAppMessageLogDto,
+  type WhatappbotGatewayStatus,
 } from "../actions/whatsapp";
 
 type WhatsAppBindingRow = {
@@ -1614,6 +1617,26 @@ function WhatsAppTab({
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
+  const [gatewayStatus, setGatewayStatus] = useState<WhatappbotGatewayStatus | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getWhatappbotGatewayStatus()
+      .then((status) => {
+        if (!cancelled) setGatewayStatus(status);
+      })
+      .catch(() => {
+        if (!cancelled) setGatewayStatus(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const noteSaved = (base: string, res: { routingWarning?: string }) => {
+    if (!res.routingWarning) return base;
+    return `${base} — ${t('whatsappRoutingSyncWarn')}: ${res.routingWarning}`;
+  };
 
   const refresh = async () => {
     const [rows, list, savedGroups, messageLogs] = await Promise.all([
@@ -1665,7 +1688,7 @@ function WhatsAppTab({
     setLoading(false);
     if (res.success) {
       setAllowPhone('');
-      setMessage(t('whatsappAllowlistSaved'));
+      setMessage(noteSaved(t('whatsappAllowlistSaved'), res));
       await refresh();
     } else {
       setMessage(res.error || t('whatsappAllowlistFail'));
@@ -1679,7 +1702,7 @@ function WhatsAppTab({
     const res = await removeWhatsAppAllowlistPhone(p);
     setLoading(false);
     if (res.success) {
-      setMessage(t('whatsappAllowlistSaved'));
+      setMessage(noteSaved(t('whatsappAllowlistSaved'), res));
       await refresh();
     } else {
       setMessage(res.error || t('whatsappAllowlistFail'));
@@ -1692,11 +1715,23 @@ function WhatsAppTab({
     const res = await updateWhatsAppAllowlist(allowlist.phones);
     setLoading(false);
     if (res.success) {
-      setMessage(t('whatsappAllowlistSaved'));
+      setMessage(noteSaved(t('whatsappAllowlistSaved'), res));
       await refresh();
     } else {
       setMessage(res.error || t('whatsappAllowlistFail'));
     }
+  };
+
+  const handlePublishRouting = async () => {
+    setLoading(true);
+    setMessage('');
+    const res = await publishWhatsAppGatewayRouting();
+    setLoading(false);
+    if (!res.success) {
+      setMessage(res.error || t('whatsappRoutingPublishFail'));
+      return;
+    }
+    setMessage(res.skipped ? t('whatsappRoutingPublishSkipped') : t('whatsappRoutingPublishOk'));
   };
 
   const handleFetchGatewayGroups = async () => {
@@ -1710,7 +1745,7 @@ function WhatsAppTab({
       setMessage(
         res.groups.length > 0
           ? t('whatsappGroupsFetchOk')
-          : t('whatsappGroupsEmpty'),
+          : t('whatsappGroupsFetchEmpty'),
       );
     } else {
       setGatewayGroups([]);
@@ -1734,7 +1769,7 @@ function WhatsAppTab({
     );
     setLoading(false);
     if (res.success) {
-      setMessage(t('whatsappGroupsSaved'));
+      setMessage(noteSaved(t('whatsappGroupsSaved'), res));
       await refresh();
     } else {
       setMessage(res.error || t('whatsappGroupsSaveFail'));
@@ -1750,7 +1785,7 @@ function WhatsAppTab({
     if (res.success) {
       setManualJid('');
       setManualName('');
-      setMessage(t('whatsappGroupsSaved'));
+      setMessage(noteSaved(t('whatsappGroupsSaved'), res));
       await refresh();
     } else {
       setMessage(res.error || t('whatsappGroupsSaveFail'));
@@ -1764,7 +1799,7 @@ function WhatsAppTab({
     const res = await removeWhatsAppReminderGroup(jid);
     setLoading(false);
     if (res.success) {
-      setMessage(t('whatsappGroupsSaved'));
+      setMessage(noteSaved(t('whatsappGroupsSaved'), res));
       await refresh();
     } else {
       setMessage(res.error || t('whatsappGroupsSaveFail'));
@@ -1796,6 +1831,36 @@ function WhatsAppTab({
 
   return (
     <div className="space-y-5">
+      <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-6 space-y-3">
+        <h2 className="text-lg font-semibold text-gray-800">{t('whatsappGatewayStatus')}</h2>
+        {!gatewayStatus ? (
+          <p className="text-sm text-gray-500">{t('whatsappGroupsFetching')}</p>
+        ) : !gatewayStatus.gatewayHost ? (
+          <p className="text-sm text-gray-500">{t('whatsappGatewayOff')}</p>
+        ) : (
+          <div className="space-y-1 text-sm text-gray-600">
+            <p className="font-medium text-gray-800">{gatewayStatus.gatewayHost}</p>
+            <p>
+              {gatewayStatus.configured ? t('whatsappGatewayConfigured') : t('whatsappGatewayTokenMissing')}
+              {' · '}
+              {gatewayStatus.inboundConfigured ? t('whatsappGatewayInboundOn') : t('whatsappGatewayInboundOff')}
+            </p>
+            <p>
+              {gatewayStatus.healthOk ? t('whatsappGatewayHealthOk') : t('whatsappGatewayHealthFail')}
+              {' · '}
+              {gatewayStatus.agentConnected ? t('whatsappGatewayAgentOn') : t('whatsappGatewayAgentOff')}
+            </p>
+          </div>
+        )}
+        <button
+          onClick={handlePublishRouting}
+          disabled={loading}
+          className="rounded-xl bg-[#25D366] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+        >
+          {t('whatsappRoutingPublish')}
+        </button>
+        {message ? <p className="text-sm text-gray-600">{message}</p> : null}
+      </div>
       <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>

@@ -21,11 +21,13 @@
    REMINDER_EMAILS="you@example.com"
    CRON_SECRET="long-random-string"
    APP_BASE_URL="https://sk11finance.up.railway.app"
-   # WhatsApp Cloud API（可選備援；見 docs/whatsapp-webhooks.md）
-   # 現階段主渠道：WS-BOT 閘道（見 docs/whatsapp-gateway-bridge.md）
+   # WhatsApp：Whatappbot 雲端閘道（見 docs/whatsapp-gateway-bridge.md）
+   # Meta Cloud API 仍可作備援（docs/whatsapp-webhooks.md）
    WHATSAPP_PROVIDER="gateway"
-   WHATSAPP_BRIDGE_SECRET="shared-with-ws-bot"
-   WHATSAPP_GATEWAY_URL="https://wa-bot.yourdomain.com"
+   WA_GATEWAY_BASE_URL="https://wa-bot-2424242.up.railway.app"
+   WA_PROJECT_ID="sk11"
+   WA_PROJECT_TOKEN="<from Whatappbot admin, shown once>"
+   WA_INBOUND_WEBHOOK_SECRET="<from Whatappbot admin, shown once>"
    WHATSAPP_ALLOWED_PHONES="85291234567"
    # APP_BASE_URL="https://sk11finance.up.railway.app"
    # WHATSAPP_LLM_ENABLED="true"
@@ -84,7 +86,7 @@
   - 活动 / 合约：可导出横向列表 PDF
 - **合约**：管理员维护；仅建立者可编辑/删除核心内容，其他管理员可加附件与备注
 - **邮件提醒（Resend）**：按环境变量收件人发送合约/公开活动到期提醒
-- **WhatsApp（可选）**：现主渠道为家用 iMac [WS-BOT](https://github.com/11theridings-hk/WS-BOT) 闸道（见 [docs/whatsapp-gateway-bridge.md](./docs/whatsapp-gateway-bridge.md)）；Meta Cloud API webhook 保留备援（[docs/whatsapp-webhooks.md](./docs/whatsapp-webhooks.md)）。互动路线见 [docs/whatsapp-interaction-roadmap.md](./docs/whatsapp-interaction-roadmap.md)
+- **WhatsApp（可选）**：现主渠道为 [Whatappbot](https://github.com/11theridings-hk/ws21223344) 云端闸道（见 [docs/whatsapp-gateway-bridge.md](./docs/whatsapp-gateway-bridge.md)）；Meta Cloud API webhook 保留备援（[docs/whatsapp-webhooks.md](./docs/whatsapp-webhooks.md)）。互动路线见 [docs/whatsapp-interaction-roadmap.md](./docs/whatsapp-interaction-roadmap.md)
 
 ## 技术栈
 
