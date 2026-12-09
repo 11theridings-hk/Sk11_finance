@@ -1,0 +1,140 @@
+@import "tailwindcss";
+
+:shell {
+  --background: #f4f4f5;
+  --foreground: #18181b;
+  --surface: #ffffff;
+  --border: #e4e4e7;
+  --accent: #27272a;
+  --accent-muted: #52525b;
+  --danger: #b91c1c;
+  --danger-soft: #fef2f2;
+  --area-nav-bg: #fafafa;
+  --area-tint: #f4f4f5;
+}
+
+/* Soft area tints — easy on the eyes, distinct by module */
+body[data-area='home'] {
+  --background: #f4f4f5;
+  --area-tint: #f4f4f5;
+  --area-nav-bg: #fafafa;
+}
+body[data-area='quotes'] {
+  --background: #f3f6fb;
+  --area-tint: #e8eef8;
+  --area-nav-bg: #eef3fa;
+}
+body[data-area='contacts'] {
+  --background: #f3f8f5;
+  --area-tint: #e6f2ea;
+  --area-nav-bg: #eef6f1;
+}
+body[data-area='projects'] {
+  --background: #f2f8f9;
+  --area-tint: #e4f1f3;
+  --area-nav-bg: #ebf5f7;
+}
+body[data-area='finance'] {
+  --background: #faf6f1;
+  --area-tint: #f3ebe2;
+  --area-nav-bg: #f7f0e8;
+}
+body[data-area='settings'] {
+  --background: #f5f4f8;
+  --area-tint: #ebe9f2;
+  --area-nav-bg: #f0eef5;
+}
+body[data-area='auth'] {
+  --background: #f4f4f5;
+  --area-tint: #f4f4f5;
+  --area-nav-bg: #fafafa;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang HK", "Noto Sans TC",
+    sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.2s ease;
+}
+
+input,
+textarea,
+select,
+button {
+  font: inherit;
+}
+
+/* Button hierarchy helpers */
+.btn-primary {
+  border-radius: 0.75rem;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 0.625rem 1rem;
+}
+.btn-primary:disabled {
+  opacity: 0.5;
+}
+.btn-secondary {
+  border-radius: 0.75rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: #3f3f46;
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 0.625rem 1rem;
+}
+.btn-danger-ghost {
+  border-radius: 0.5rem;
+  border: 1px solid #fecaca;
+  background: var(--danger-soft);
+  color: var(--danger);
+  padding: 0.375rem;
+}
+
+.area-banner {
+  border-radius: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--area-tint) 70%, #d4d4d8);
+  background: color-mix(in srgb, var(--area-tint) 55%, #fff);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #52525b;
+}
+
+@media print {
+  /* Browser may still add URL headers/footers — prefer DOM「下載 PDF」to avoid leaking URLs. */
+  @page {
+    margin: 12mm;
+  }
+
+  /* Only hide app chrome — never the quote document brand/logo */
+  .app-chrome,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: white !important;
+    color: #18181b !important;
+  }
+
+  .app-main {
+    max-width: none !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  a {
+    text-decoration: none !important;
+    color: inherit !important;
+  }
+
+  a[href]::after {
+    content: none !important;
+  }
+}

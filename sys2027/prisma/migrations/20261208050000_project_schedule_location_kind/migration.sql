@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE "ScheduleItem" ADD COLUMN "kind" TEXT NOT NULL DEFAULT 'OTHER';
+ALTER TABLE "ScheduleItem" ADD COLUMN "location" TEXT;
+ALTER TABLE "ScheduleItem" ADD COLUMN "sortOrder" INTEGER NOT NULL DEFAULT 0;

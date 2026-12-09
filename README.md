@@ -2,6 +2,10 @@
 
 本项目是一个侧重于手机端使用的 H5 财务收支记录程序，包含收支数据录入、资金池管理、分类管理、用户管理、活动/合约，以及报表与 PDF / 会计结算包导出。项目前端与后端均基于 Next.js (App Router) + Prisma (PostgreSQL) 打造，样式基于 Tailwind CSS，移动端优先。
 
+## deco sys（sys2027）開發鏡像
+
+根目錄 [`sys2027/`](./sys2027/) 是依 [deco-pro1234/sys2027](https://github.com/deco-pro1234/sys2027) 完整鏡像的 **deco sys 工程作業系統**（報價 → 訂單 → 項目 → 財務 → WhatsApp），與上方 FINNE18 獨立。說明見 [`sys2027/UPSTREAM.md`](./sys2027/UPSTREAM.md) 與 [`sys2027/README.md`](./sys2027/README.md)。
+
 ## 开发手册与文档
 
 详细的产品需求文档（PRD）和开发手册，请参考根目录下的 [development_manual.md](./development_manual.md)。

@@ -1,0 +1,828 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  FINANCE
+  QUOTER
+  UPDATER
+}
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  VOID
+}
+
+enum OrderStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+enum ChangeOrderType {
+  ADD
+  OMIT
+  CHANGE
+}
+
+enum ChangeOrderStatus {
+  PENDING
+  CONFIRMED
+  VOID
+}
+
+enum ReceivableKind {
+  DEPOSIT
+  PROGRESS
+  FINAL
+  OTHER
+}
+
+enum ReceivableStatus {
+  DUE
+  PARTIAL
+  PAID
+  OVERDUE
+  WAIVED
+}
+
+enum LedgerType {
+  INCOME
+  EXPENSE
+}
+
+enum EntityStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum WhatsAppTargetKind {
+  USER
+  GROUP
+}
+
+enum NotificationEventType {
+  RECEIVABLE_DUE
+  RECEIVABLE_OVERDUE
+  PROJECT_STATUS
+  CHANGE_ORDER_CONFIRMED
+  SCHEDULE_DUE
+  CUSTOM
+}
+
+enum DispatchStatus {
+  QUEUED
+  SENT
+  FAILED
+  DEAD
+  SKIPPED
+}
+
+/** 提醒投遞渠道（WhatsApp Gateway／之後 Resend email） */
+enum ReminderChannel {
+  WHATSAPP
+  EMAIL
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         UserRole @default(UPDATER)
+  phoneDigits  String? // 852… without +
+  /**
+   * 可否 Ledger 收支入帳（與角色無關；預設開）。
+   * 管理員可於用戶設定逐人關閉。應收「登記收款」仍只限財務／管理員。
+   */
+  canCreateLedgerEntries Boolean @default(true)
+  /** 平台營運 Super Admin（離線開通板塊）；與公司 ADMIN 分開 */
+  isPlatformAdmin Boolean @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships       ProjectMember[]
+  quotesCreated     Quote[]              @relation("QuoteCreator")
+  quotesOwned       Quote[]              @relation("QuoteOwner")
+  ordersOwned       Order[]              @relation("OrderOwner")
+  projectsOwned     Project[]            @relation("ProjectOwner")
+  updates           ProjectUpdate[]
+  auditEvents       AuditEvent[]
+  ledgerEntries     LedgerEntry[]
+  ledgerEntriesVoided LedgerEntry[]      @relation("LedgerEntryVoidedBy")
+  paymentsRecorded  Payment[]
+  paymentBatches    PaymentBatch[]
+  changeOrders      ChangeOrder[]        @relation("ChangeOrderCreator")
+  opsInteractionLogs OpsInteractionLog[]
+  moduleEntitlementsUpdated ModuleEntitlement[] @relation("ModuleEntitlementUpdater")
+  moduleEntitlementAudits   ModuleEntitlementAudit[] @relation("ModuleEntitlementAuditor")
+  entitiesCreated           Entity[]             @relation("EntityCreator")
+}
+
+/** 聯絡人／客戶（含公司資料，供文件套用） */
+model Customer {
+  id            String   @id @default(uuid())
+  name          String // 聯絡人姓名
+  companyName   String?
+  title         String? // 職銜
+  phone         String?
+  email         String?
+  address       String?
+  taxId         String? // 商業登記／稅號
+  note          String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  quotes         Quote[]
+  orders         Order[]
+  projects       Project[]
+  paymentBatches PaymentBatch[]
+
+  @@index([companyName])
+  @@index([name])
+}
+
+/** 本公司設定（文件名頭／尾／水印）— 單列 */
+model CompanyProfile {
+  id              String   @id @default("default")
+  companyName     String   @default("")
+  tagline         String?
+  address         String?
+  phone           String?
+  email           String?
+  website         String?
+  bankInfo        String? // 付款方法／銀行資料預設
+  defaultTerms    String? // 預設條款細則
+  /** 後加／減單文件預設條款（建立時帶入，每張單可改） */
+  defaultChangeOrderTerms String?
+  /** 付款通知預設條款（中英；可用 {{N}} 代入工作日數） */
+  defaultPaymentNoticeTerms String?
+  /** 付款通知：發出後須於幾個工作日內支付逾期款（預設 7） */
+  paymentNoticeWorkingDays Int @default(7)
+  /**
+   * 「使用者」(UPDATER) 角色可否新增工作排程行。
+   * 關閉後仍可檢視／更新既有工作；ADMIN／FINANCE／QUOTER 不受此開關影響。
+   */
+  updaterCanCreateScheduleItems Boolean @default(true)
+  /**
+   * Ledger 收入分類（每行一項）。留空則用系統預設收入清單。
+   * 與支出分類分開；入帳時依類型只顯示對應清單。
+   */
+  ledgerIncomeCategories String?
+  /**
+   * Ledger 支出分類（每行一項）。留空則用系統預設支出清單。
+   */
+  ledgerExpenseCategories String?
+  /**
+   * WhatsApp 大眾群組 JID（…@g.us）。項目未綁專屬群時，營運提醒 fallback 至此。
+   */
+  whatsappDefaultGroupJid String?
+  /**
+   * OpenRouter／OpenAI-compatible model IDs (optional overrides).
+   * Empty → use OPENAI_MODEL / OPENAI_VISION_MODEL env. API key stays in env only.
+   */
+  aiTextModel     String?
+  aiVisionModel   String?
+  logoDataUrl     String? // data:image/...;base64
+  watermarkDataUrl String?
+  footerText      String?
+  updatedAt       DateTime @updatedAt
+}
+
+model Quote {
+  id              String      @id @default(uuid())
+  number          String      @unique
+  title           String
+  status          QuoteStatus @default(DRAFT)
+  currency        String      @default("HKD")
+  notes           String?
+  terms           String? // 本單條款（公司預設或本單覆寫）
+  paymentMethod   String? // 本單付款方法說明
+  validUntil      DateTime?
+  /** 預計施工／進場日期（香港日曆日；接受報價時可寫入排程） */
+  workDate        DateTime?
+  /** 施工／活動地點 */
+  location        String?
+  customerId      String?
+  createdById     String
+  /** 本公司本階段負責人（可與建立者不同；轉訂單時可再換） */
+  ownerId         String?
+  acceptedAt      DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  customer     Customer?          @relation(fields: [customerId], references: [id])
+  createdBy    User               @relation("QuoteCreator", fields: [createdById], references: [id])
+  owner        User?              @relation("QuoteOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  lines        QuoteLine[]
+  installments QuoteInstallment[]
+  order        Order?
+  versions     QuoteVersion[]
+
+  @@index([status, createdAt])
+  @@index([ownerId])
+  @@index([workDate])
+}
+
+/** 報價付款期數（名稱自訂；百分比合計應為 100） */
+model QuoteInstallment {
+  id          String  @id @default(uuid())
+  quoteId     String
+  sortOrder   Int     @default(0)
+  label       String // 如：訂金、開工前、拆卸完成
+  percent     Float // 0–100
+  amount      Float // 依報價合計計算／覆寫
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@index([quoteId])
+}
+
+model QuoteLine {
+  id          String  @id @default(uuid())
+  quoteId     String
+  sortOrder   Int     @default(0)
+  description String
+  quantity    Float   @default(1)
+  unitPrice   Float
+  amount      Float
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@index([quoteId])
+}
+
+model QuoteVersion {
+  id        String   @id @default(uuid())
+  quoteId   String
+  version   Int
+  snapshot  Json
+  note      String?
+  createdAt DateTime @default(now())
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@unique([quoteId, version])
+}
+
+model Order {
+  id          String      @id @default(uuid())
+  number      String      @unique
+  title       String
+  status      OrderStatus @default(ACTIVE)
+  currency    String      @default("HKD")
+  totalAmount Float       @default(0)
+  notes       String?
+  quoteId     String?     @unique
+  customerId  String?
+  /** 訂單階段本公司負責人（接受報價時可更換） */
+  ownerId     String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  quote    Quote?    @relation(fields: [quoteId], references: [id])
+  customer Customer? @relation(fields: [customerId], references: [id])
+  owner    User?     @relation("OrderOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  project  Project?
+
+  @@index([status])
+  @@index([ownerId])
+}
+
+model Project {
+  id          String        @id @default(uuid())
+  code        String        @unique
+  title       String
+  status      ProjectStatus @default(ACTIVE)
+  customerId  String?
+  orderId     String?       @unique
+  /** 項目階段本公司負責人（可隨時更換） */
+  ownerId     String?
+  /** 項目專屬 WhatsApp 群組 JID（…@g.us）；空則用公司大眾群 */
+  whatsappGroupJid String?
+  startDate   DateTime?
+  endDate     DateTime?
+  notes       String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  customer      Customer?       @relation(fields: [customerId], references: [id])
+  order         Order?          @relation(fields: [orderId], references: [id])
+  owner         User?           @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  members       ProjectMember[]
+  changeOrders  ChangeOrder[]
+  updates       ProjectUpdate[]
+  receivables   Receivable[]
+  ledgerEntries LedgerEntry[]
+  scheduleItems ScheduleItem[]
+  attachments   Attachment[]
+
+  @@index([status, updatedAt])
+  @@index([ownerId])
+}
+
+model ProjectMember {
+  id        String   @id @default(uuid())
+  projectId String
+  userId    String
+  roleLabel String   @default("member")
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+}
+
+model ChangeOrder {
+  id          String            @id @default(uuid())
+  number      String
+  projectId   String
+  type        ChangeOrderType
+  status      ChangeOrderStatus @default(PENDING)
+  title       String
+  description String?
+  /** 本單變更條款（可來自公司預設，可改） */
+  terms       String?
+  /** 本單備註（顯示於 PDF，可改） */
+  remarks     String?
+  amountDelta Float             @default(0)
+  createdById String
+  confirmedAt DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User             @relation("ChangeOrderCreator", fields: [createdById], references: [id])
+  lines     ChangeOrderLine[]
+
+  @@unique([projectId, number])
+  @@index([projectId, status])
+}
+
+model ChangeOrderLine {
+  id            String @id @default(uuid())
+  changeOrderId String
+  sortOrder     Int    @default(0)
+  description   String
+  amountDelta   Float
+
+  changeOrder ChangeOrder @relation(fields: [changeOrderId], references: [id], onDelete: Cascade)
+}
+
+model ProjectUpdate {
+  id        String   @id @default(uuid())
+  projectId String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author  User    @relation(fields: [authorId], references: [id])
+
+  @@index([projectId, createdAt])
+}
+
+model AuditEvent {
+  id         String   @id @default(uuid())
+  entityType String
+  entityId   String
+  projectId  String?
+  action     String
+  summary    String
+  payload    Json?
+  actorId    String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([projectId, createdAt])
+  @@index([entityType, entityId])
+}
+
+model Receivable {
+  id          String           @id @default(uuid())
+  projectId   String
+  kind        ReceivableKind   @default(OTHER)
+  label       String
+  amount      Float
+  status      ReceivableStatus @default(DUE)
+  dueDate     DateTime?
+  paidAmount  Float            @default(0)
+  notes       String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@index([projectId, status, dueDate])
+}
+
+/**
+ * 一筆客戶實收（可跨多項目分拆）。各期 Payment 以 batchId 回指。
+ * 付款方：payerCustomerId（聯絡人）或 payerCompanyName（聯絡人資料內公司名稱）。
+ */
+model PaymentBatch {
+  id                String   @id @default(uuid())
+  amount            Float
+  paidAt            DateTime
+  method            String?
+  note              String?
+  payerCustomerId   String?
+  payerCompanyName  String?
+  recordedById      String?
+  createdAt         DateTime @default(now())
+
+  payerCustomer Customer? @relation(fields: [payerCustomerId], references: [id], onDelete: SetNull)
+  recordedBy    User?     @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+  payments      Payment[]
+
+  @@index([paidAt])
+  @@index([payerCustomerId])
+  @@index([payerCompanyName])
+}
+
+model Payment {
+  id            String   @id @default(uuid())
+  receivableId  String
+  amount        Float
+  paidAt        DateTime @default(now())
+  method        String?
+  note          String?
+  recordedById  String?
+  batchId       String?
+  /**
+   * 對應現金帳 Ledger。登記收款／分拆／Ledger 沖應收皆應寫入並回指，
+   * 避免實收只在應收側、財務看板看不到。
+   */
+  ledgerEntryId String?
+  /** Soft void when linked Ledger is voided (or payment revoked); row kept. */
+  voidedAt      DateTime?
+  createdAt     DateTime @default(now())
+
+  receivable  Receivable    @relation(fields: [receivableId], references: [id], onDelete: Cascade)
+  recordedBy  User?         @relation(fields: [recordedById], references: [id])
+  batch       PaymentBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  ledgerEntry LedgerEntry?  @relation(fields: [ledgerEntryId], references: [id], onDelete: SetNull)
+
+  @@index([batchId])
+  @@index([ledgerEntryId])
+  @@index([voidedAt])
+}
+
+model LedgerEntry {
+  id          String     @id @default(uuid())
+  type        LedgerType
+  date        DateTime
+  amount      Float
+  category    String?
+  note        String?
+  projectId   String?
+  /**
+   * 收入且掛項目：沖減應收（FIFO 寫 Payment）。
+   * 登記收款／整筆分拆亦會建立 reducesReceivable=true 的 Ledger，令現金帳與應收同步。
+   */
+  reducesReceivable Boolean @default(false)
+  /**
+   * 支出勾選為應付款：仍計入項目／公司盈虧預測，但列入應付清單直至付清。
+   * payablePaidAt 有值＝已付，自應付清單移除（支出本身保留於 Ledger）。
+   */
+  isPayable       Boolean   @default(false)
+  payableDueDate  DateTime?
+  payablePaidAt   DateTime?
+  payablePaidNote String?
+  /**
+   * Soft void: row kept for audit; excluded from all accounting totals
+   * (same effect as delete for P&L / AR / AP maths).
+   */
+  voidedAt     DateTime?
+  voidedById   String?
+  voidReason   String?
+  createdById String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  project     Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdBy   User?        @relation(fields: [createdById], references: [id])
+  voidedBy    User?        @relation("LedgerEntryVoidedBy", fields: [voidedById], references: [id], onDelete: SetNull)
+  attachments Attachment[]
+  /** 由此帳目沖應收，或登記收款時鏡射建立的 Payment */
+  collectionPayments Payment[]
+
+  @@index([projectId, date])
+  @@index([type, date])
+  @@index([projectId, reducesReceivable])
+  @@index([isPayable, payablePaidAt])
+  @@index([voidedAt])
+}
+
+/** 項目工作排程（set／拆／演出等）— 與報價加項分開，負責何時何地做什麼 */
+model ScheduleItem {
+  id          String    @id @default(uuid())
+  projectId   String?
+  /** SET / STRIKE / SHOW / DELIVERY / OTHER 或自訂短碼 */
+  kind        String    @default("OTHER")
+  title       String
+  location    String?
+  startsAt    DateTime
+  endsAt      DateTime?
+  allDay      Boolean   @default(false)
+  assigneeId  String?
+  /** 工作詳情／內容 */
+  notes       String?
+  completedAt DateTime?
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  project     Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  attachments Attachment[]
+
+  @@index([startsAt])
+  @@index([projectId, startsAt])
+}
+
+model Attachment {
+  id             String   @id @default(uuid())
+  /** data:image/webp;base64,… 或可公開路徑 */
+  fileUrl        String
+  fileName       String?
+  mimeType       String?
+  size           Int?
+  note           String?
+  /** 原始檔名／來源（例如 drawing.pdf p.2）；Ledger 附件可作使用者自訂顯示名稱 */
+  sourceName     String?
+  projectId      String?
+  quoteId        String?
+  scheduleItemId String?
+  ledgerEntryId  String?
+  /** Entity Hub documents (not project/ledger attachments). */
+  entityId       String?
+  createdAt      DateTime @default(now())
+
+  project      Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scheduleItem ScheduleItem? @relation(fields: [scheduleItemId], references: [id], onDelete: Cascade)
+  ledgerEntry  LedgerEntry?  @relation(fields: [ledgerEntryId], references: [id], onDelete: Cascade)
+  entity       Entity?       @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([scheduleItemId])
+  @@index([ledgerEntryId])
+  @@index([entityId])
+}
+
+model WhatsAppTarget {
+  id        String             @id @default(uuid())
+  kind      WhatsAppTargetKind
+  /** Phone digits (852…) or group JID (…@g.us) */
+  address   String
+  label     String
+  enabled   Boolean            @default(true)
+  userId    String?
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@unique([kind, address])
+}
+
+model NotificationRule {
+  id          String                @id @default(uuid())
+  eventType   NotificationEventType
+  name        String
+  enabled     Boolean               @default(true)
+  offsetDays  Int                   @default(1)
+  /** 投遞渠道：WHATSAPP（Gateway）或 EMAIL（預留 Resend） */
+  channel     ReminderChannel       @default(WHATSAPP)
+  priority    String                @default("system")
+  template    String
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+
+  @@index([eventType, enabled])
+}
+
+model ReminderDispatchLog {
+  id               String          @id @default(uuid())
+  idempotencyKey   String          @unique
+  eventType        String
+  channel          ReminderChannel @default(WHATSAPP)
+  /** whatsapp_gateway | resend | … */
+  provider         String?
+  targetAddress    String
+  text             String
+  status           DispatchStatus  @default(QUEUED)
+  gatewayMessageId String?
+  error            String?
+  projectId        String?
+  receivableId     String?
+  scheduleItemId   String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([status, createdAt])
+  @@index([scheduleItemId])
+  @@index([channel, createdAt])
+}
+
+model InboundWhatsAppEvent {
+  id           String    @id @default(uuid())
+  eventId      String    @unique
+  payload      Json
+  processed    Boolean   @default(false)
+  processedAt  DateTime?
+  processError String?
+  createdAt    DateTime  @default(now())
+}
+
+/**
+ * WhatsApp multi-turn pending write (preview → 確認).
+ * One active pending action per sender address.
+ */
+model WhatsAppPendingAction {
+  id          String   @id @default(uuid())
+  address     String
+  userId      String
+  intent      String
+  payload     Json
+  previewText String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@unique([address])
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/**
+ * Short rolling dialog for intent AI (last few user/assistant turns).
+ * Not a private journal — ops command context only; TTL ~30 minutes.
+ */
+model WhatsAppDialogContext {
+  address   String   @id
+  userId    String
+  /** [{ role: 'user'|'assistant', text: string, intent?: string, at: ISO }] */
+  turnsJson Json
+  expiresAt DateTime
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/** Channel for ops interaction telemetry (not private journal). */
+enum OpsChannel {
+  WEB
+  WHATSAPP
+  CRON
+  SYSTEM
+}
+
+enum OpsOutcome {
+  OK
+  NEED_INFO
+  FORBIDDEN
+  FAILED
+  CANCELLED
+  UNKNOWN
+}
+
+/**
+ * One meaningful user↔system touch for UX review.
+ * Narratives are short; never store passwords or raw images.
+ */
+model OpsInteractionLog {
+  id          String     @id @default(uuid())
+  occurredAt  DateTime   @default(now())
+  actorUserId String?
+  channel     OpsChannel
+  kind        String
+  outcome     OpsOutcome
+  intent      String?
+  path        String?
+  narrative   String
+  metrics     Json?
+  refType     String?
+  refId       String?
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([occurredAt])
+  @@index([channel, occurredAt])
+  @@index([kind, occurredAt])
+  @@index([actorUserId, occurredAt])
+  @@index([outcome, occurredAt])
+}
+
+enum OpsReviewStatus {
+  DRAFT
+  PUBLISHED
+}
+
+/** Periodic ops review (weekly): stats + optional AI narrative. */
+model OpsReviewReport {
+  id             String          @id @default(uuid())
+  periodStart    DateTime
+  periodEnd      DateTime
+  status         OpsReviewStatus @default(DRAFT)
+  statsJson      Json
+  reportMd       String?
+  recommendationsJson Json?
+  model          String?
+  promptVersion  String?
+  generatedAt    DateTime        @default(now())
+
+  @@index([periodStart, periodEnd])
+  @@index([generatedAt])
+}
+
+/** 實例級板塊開通（離線付費；Super Admin 管理） */
+model ModuleEntitlement {
+  id          String    @id @default(uuid())
+  moduleId    String    @unique
+  enabled     Boolean   @default(true)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  note        String?
+  updatedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  updatedBy User? @relation("ModuleEntitlementUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([enabled, endsAt])
+}
+
+model ModuleEntitlementAudit {
+  id         String   @id @default(uuid())
+  moduleId   String
+  action     String
+  beforeJson Json?
+  afterJson  Json?
+  note       String?
+  actorId    String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation("ModuleEntitlementAuditor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([moduleId, createdAt])
+  @@index([createdAt])
+}
+
+/**
+ * 代管業務主體（獨立公司／品牌標籤）。
+ * L1 分類掛鉤見 EntityCategoryBinding；帳目以 category path 第一段歸屬。
+ */
+model Entity {
+  id          String       @id @default(uuid())
+  code        String?
+  name        String
+  status      EntityStatus @default(ACTIVE)
+  note        String?
+  createdById String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  createdBy   User?                   @relation("EntityCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  bindings    EntityCategoryBinding[]
+  attachments Attachment[]
+
+  @@index([status, name])
+  @@index([code])
+}
+
+/** 收支分類樹 L1 ↔ 實體（同一 ledgerType+l1Name 只能掛一個實體） */
+model EntityCategoryBinding {
+  id         String     @id @default(uuid())
+  entityId   String
+  ledgerType LedgerType
+  l1Name     String
+  /** Stable key; survives L1 rename of l1Name */
+  l1Key      String
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@unique([ledgerType, l1Name])
+  @@unique([entityId, ledgerType])
+  @@index([entityId])
+  @@index([l1Key])
+}
