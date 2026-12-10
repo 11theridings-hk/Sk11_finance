@@ -8,6 +8,12 @@ export type RoutingGroup = {
   enabled?: boolean
 }
 
+export type RoutingConflictDetail = {
+  kind: string
+  value: string
+  existingProjectId?: string
+}
+
 export type ProjectRoutingSnapshot = {
   projectId: string
   version: number
@@ -15,6 +21,15 @@ export type ProjectRoutingSnapshot = {
   allowedPhones: string[]
   groups: RoutingGroup[]
 }
+
+export type PutProjectRoutingResult =
+  | { ok: true }
+  | {
+      ok: false
+      error: string
+      status?: number
+      conflicts?: RoutingConflictDetail[]
+    }
 
 export type WhatappbotGatewayStatus = {
   configured: boolean
@@ -50,6 +65,29 @@ function errorFromBody(status: number, json: unknown): string {
     if (detail) return detail.slice(0, 300)
   }
   return `Gateway HTTP ${status}`
+}
+
+function conflictsFromBody(json: unknown): RoutingConflictDetail[] | undefined {
+  if (!json || typeof json !== 'object') return undefined
+  const rec = json as Record<string, unknown>
+  const details = rec.details
+  if (!details || typeof details !== 'object') return undefined
+  const raw = (details as Record<string, unknown>).conflicts
+  if (!Array.isArray(raw)) return undefined
+  const out: RoutingConflictDetail[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const row = item as Record<string, unknown>
+    const value = typeof row.value === 'string' ? row.value.trim() : ''
+    if (!value) continue
+    out.push({
+      kind: typeof row.kind === 'string' ? row.kind : '',
+      value,
+      existingProjectId:
+        typeof row.existingProjectId === 'string' ? row.existingProjectId : undefined,
+    })
+  }
+  return out.length > 0 ? out : undefined
 }
 
 function safeHost(gatewayUrl: string): string | null {
@@ -135,7 +173,7 @@ export async function getProjectRouting(): Promise<
 export async function putProjectRouting(input: {
   allowedPhones: string[]
   groups: RoutingGroup[]
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<PutProjectRoutingResult> {
   const config = gatewayConfig()
   if (!isWhatappbotGatewayConfigured(config)) {
     return { ok: false, error: 'Whatappbot gateway is not configured' }
@@ -157,7 +195,12 @@ export async function putProjectRouting(input: {
     })
     const json = await readJson(res)
     if (!res.ok) {
-      return { ok: false, error: errorFromBody(res.status, json) }
+      return {
+        ok: false,
+        error: errorFromBody(res.status, json),
+        status: res.status,
+        conflicts: conflictsFromBody(json),
+      }
     }
     return { ok: true }
   } catch (e: unknown) {

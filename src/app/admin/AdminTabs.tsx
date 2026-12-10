@@ -1731,7 +1731,15 @@ function WhatsAppTab({
       setMessage(res.error || t('whatsappRoutingPublishFail'));
       return;
     }
-    setMessage(res.skipped ? t('whatsappRoutingPublishSkipped') : t('whatsappRoutingPublishOk'));
+    if (res.skipped) {
+      setMessage(t('whatsappRoutingPublishSkipped'));
+      return;
+    }
+    if (res.warning) {
+      setMessage(`${t('whatsappRoutingPublishPartial')} — ${res.warning}`);
+      return;
+    }
+    setMessage(t('whatsappRoutingPublishOk'));
   };
 
   const handleFetchGatewayGroups = async () => {
