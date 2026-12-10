@@ -34,8 +34,9 @@ export type { WhatappbotGatewayStatus }
 
 async function routingWarningAfterSave(): Promise<string | undefined> {
   const result = await syncWhatappbotRouting()
-  if (result.ok) return undefined
-  return (result.error || 'routing_sync_failed').slice(0, 300)
+  if (!result.ok) return (result.error || 'routing_sync_failed').slice(0, 300)
+  if (result.warning) return result.warning.slice(0, 400)
+  return undefined
 }
 
 /**
@@ -432,7 +433,12 @@ export async function publishWhatsAppGatewayRouting() {
       error: result.error || t('whatsappRoutingPublishFail'),
     }
   }
-  return { success: true as const, skipped: Boolean(result.skipped) }
+  return {
+    success: true as const,
+    skipped: Boolean(result.skipped),
+    warning: result.warning,
+    skippedGroups: result.skippedGroups,
+  }
 }
 
 export async function clearWhatsAppMessageLogsAction() {

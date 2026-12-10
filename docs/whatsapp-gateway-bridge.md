@@ -76,7 +76,8 @@ Meta 變數（`WHATSAPP_VERIFY_TOKEN`、`WHATSAPP_ACCESS_TOKEN`、`WHATSAPP_PHON
    管理後台 → WhatsApp → **同步白名單到 Whatappbot**。  
    這會 `PUT /v1/routing`，內容是 SK11 白名單（後台或 `WHATSAPP_ALLOWED_PHONES`）以及已儲存的提醒群組。  
    若 SK11 兩邊都還沒設定，按鈕會略過，避免空清單清掉雲端白名單。  
-   也可以在 Whatappbot 管理台的路由頁直接填允許電話。群組 JID 若與另一個 active 專案重複，閘道回 **409** `routing_conflict`。
+   也可以在 Whatappbot 管理台的路由頁直接填允許電話。群組 JID 若與另一個 active 專案重複，閘道回 **409** `routing_conflict`。  
+   SK11 同步會**略過衝突群組並仍寫入電話白名單**（不會從其他專案搶群組）；畫面上會顯示略過原因。
 
 5. 同一支電話若還掛在別的 active 專案（例如 demo），閘道不會把第一則私訊轉給 SK11，而會請用戶 `轉#sk11`。在管理台確認這支電話只屬於 `sk11`，或先發 `轉#sk11`。
 
