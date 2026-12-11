@@ -7,6 +7,15 @@ import { deleteRecord } from '../actions/record'
 import { loadClientPdfLibs, loadJSZip } from '@/lib/client-pdf'
 import { createTranslator, formatCurrency, type Locale } from '@/lib/i18n'
 import { compressImage, MAX_PDF_PAGES, prepareAttachments, type ClientAttachment } from '@/lib/image'
+import {
+  buildCsv,
+  buildSimpleXlsx,
+  collectAttachmentUrls,
+  csvEscape,
+  downloadBlob,
+  packRecordAttachments,
+  ymdStamp,
+} from '@/lib/ledgerExportPack'
 import OcrNoteButton, { type OcrResolvedPayload } from '@/components/OcrNoteButton'
 import LedgerAttachmentKindSelect from '@/components/LedgerAttachmentKindSelect'
 import type { LedgerAttachmentKindValue } from '@/lib/ledgerAttachment'
@@ -56,66 +65,6 @@ function recordStatusClass(status: string | null | undefined) {
   return 'bg-[#34C759]/10 text-[#34C759]'
 }
 
-function safeFilePart(value: string, max = 36) {
-  return String(value || '-')
-    .replace(/[\\/:*?"<>|\r\n\t]+/g, '_')
-    .replace(/\s+/g, '_')
-    .replace(/_+/g, '_')
-    .replace(/^_|_$/g, '')
-    .slice(0, max) || 'na'
-}
-
-function padVoucherNo(index: number) {
-  return `V${String(index).padStart(3, '0')}`
-}
-
-function dataUrlToUint8(dataUrl: string): Uint8Array | null {
-  try {
-    const commaIdx = dataUrl.indexOf(',')
-    if (commaIdx < 0) return null
-    const header = dataUrl.slice(0, commaIdx)
-    const data = dataUrl.slice(commaIdx + 1)
-    const isBase64 = /;base64/i.test(header)
-    if (isBase64) {
-      const rawBin = atob(data)
-      const u8 = new Uint8Array(rawBin.length)
-      for (let b = 0; b < rawBin.length; b++) u8[b] = rawBin.charCodeAt(b)
-      return u8
-    }
-    return new TextEncoder().encode(decodeURIComponent(data))
-  } catch {
-    return null
-  }
-}
-
-function extFromDataUrl(dataUrl: string) {
-  const mimeMatch = String(dataUrl).match(/^data:([^;,]+)(?:;[^;,]*)*;base64,/i)
-  const mimeType = mimeMatch ? mimeMatch[1].toLowerCase() : 'application/octet-stream'
-  let ext = mimeType.split('/').pop() || 'bin'
-  if (ext === 'jpeg') ext = 'jpg'
-  if (ext === 'x-icon') ext = 'ico'
-  if (mimeType.includes('pdf')) ext = 'pdf'
-  return ext
-}
-
-function collectAttachmentUrls(record: any): string[] {
-  const urls: string[] = []
-  if (Array.isArray(record?.attachments)) {
-    record.attachments.forEach((a: any) => {
-      if (a?.fileUrl && !urls.includes(a.fileUrl)) urls.push(a.fileUrl)
-    })
-  }
-  if (record?.attachmentUrl && !urls.includes(record.attachmentUrl)) {
-    urls.push(record.attachmentUrl)
-  }
-  return urls
-}
-
-function csvEscape(value: string) {
-  const s = String(value ?? '')
-  if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`
-  return s
-}
 
 type Props = {
   categories: any[]
@@ -993,8 +942,9 @@ export default function ReportClient({ categories, users, pools, locale }: Props
     try {
       const JSZip = await loadJSZip()
       const zip = new JSZip()
+      // Ensure attachments root exists even when some rows have no files
       const voucherFolderName = t('attachmentsFolder')
-      const attFolder = zip.folder(voucherFolderName)
+      zip.folder(voucherFolderName)
 
       const totalCount = exportRows.length
       let totalIncome = 0
@@ -1011,24 +961,26 @@ export default function ReportClient({ categories, users, pools, locale }: Props
       const poolName = poolId ? pools.find(p => p.id === poolId)?.name || t('unknown') : t('all')
       const noteKeywordLabel = noteKeyword.trim() || t('all')
       const genDate = new Date().toLocaleString(dateLocale)
-      const ymd = new Date()
       const pad = (n: number) => String(n).padStart(2, '0')
-      const stamp = `${ymd.getFullYear()}${pad(ymd.getMonth() + 1)}${pad(ymd.getDate())}`
+      const stamp = ymdStamp()
 
       type PreparedRow = {
         record: any
         voucherNo: string
+        recordCode: string
         dateStr: string
         typeLabel: string
         amountAbs: number
         fileNames: string[]
+        filePaths: string[]
       }
 
       const prepared: PreparedRow[] = []
-      const csvRows: string[] = []
+      const sheetRows: string[][] = []
 
       const csvHeadMeta = [
         { id: '_voucherNo', label: t('voucherNo'), locked: true },
+        { id: '_recordCode', label: t('recordCode'), locked: true },
         { id: 'date', label: t('date') },
         { id: 'type', label: t('type') },
         { id: 'category', label: t('mainCategory') },
@@ -1040,7 +992,7 @@ export default function ReportClient({ categories, users, pools, locale }: Props
         { id: 'content', label: t('content') },
         { id: 'note', label: t('note') },
         { id: 'status', label: t('status') },
-        { id: 'recordIdShort', label: t('recordId') },
+        { id: 'recordIdShort', label: t('recordId'), locked: true },
         { id: '_voucherFile', label: t('voucherFile'), locked: true },
       ]
       const csvVisible = csvHeadMeta.filter((c) => {
@@ -1048,14 +1000,13 @@ export default function ReportClient({ categories, users, pools, locale }: Props
         if (c.id.startsWith('category')) return showCol('category')
         return showCol(c.id)
       })
-      csvRows.push(csvVisible.map((c) => csvEscape(c.label)).join(','))
+      const sheetHeaders = csvVisible.map((c) => c.label)
 
-      const buildCsvRow = (values: Record<string, string>) =>
-        csvVisible.map((c) => csvEscape(values[c.id] ?? '-')).join(',')
+      const buildSheetRow = (values: Record<string, string>) =>
+        csvVisible.map((c) => values[c.id] ?? '-')
 
       for (let i = 0; i < totalCount; i++) {
         const r = exportRows[i]
-        const voucherNo = padVoucherNo(i + 1)
         const dateObj = new Date(r.date)
         const dateStr = dateObj.toLocaleDateString(dateLocale)
         const isoDay = `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}`
@@ -1064,10 +1015,24 @@ export default function ReportClient({ categories, users, pools, locale }: Props
         const amountAbs = Math.abs(Number(r.amount) || 0)
         const catLeaf = r.thirdCategory?.name || r.subCategory?.name || r.category?.name || 'na'
         const urls = collectAttachmentUrls(r)
-        const fileNames: string[] = []
+
+        const packed = packRecordAttachments({
+          zip,
+          attachmentsFolder: voucherFolderName,
+          recordIndex: i + 1,
+          recordId: String(r.id),
+          urls,
+          hint: {
+            dateIso: isoDay,
+            typeCode,
+            categoryPart: catLeaf,
+            amountAbs,
+          },
+        })
 
         const baseValues: Record<string, string> = {
-          _voucherNo: voucherNo,
+          _voucherNo: packed.voucherNo,
+          _recordCode: packed.recordCode,
           date: dateStr,
           type: typeLabel,
           category: r.category?.name || '-',
@@ -1082,36 +1047,29 @@ export default function ReportClient({ categories, users, pools, locale }: Props
           recordIdShort: r.id,
         }
 
-        if (urls.length === 0) {
-          csvRows.push(buildCsvRow({ ...baseValues, _voucherFile: t('noVoucher') }))
+        if (packed.filePaths.length === 0) {
+          sheetRows.push(buildSheetRow({ ...baseValues, _voucherFile: t('noVoucher') }))
         } else {
-          urls.forEach((dataUrl, k) => {
-            const ext = extFromDataUrl(dataUrl)
-            const suffix = urls.length > 1 ? `_${k + 1}` : ''
-            const fileName = [
-              voucherNo + suffix,
-              isoDay,
-              typeCode,
-              safeFilePart(catLeaf, 24),
-              amountAbs.toFixed(2),
-            ].join('_') + `.${ext}`
-            fileNames.push(fileName)
-
-            if (attFolder && dataUrl.startsWith('data:')) {
-              const bytes = dataUrlToUint8(dataUrl)
-              if (bytes) attFolder.file(fileName, bytes)
-            }
-
-            csvRows.push(
-              buildCsvRow({ ...baseValues, _voucherFile: `${voucherFolderName}/${fileName}` })
-            )
+          packed.filePaths.forEach((path) => {
+            sheetRows.push(buildSheetRow({ ...baseValues, _voucherFile: path }))
           })
         }
 
-        prepared.push({ record: r, voucherNo, dateStr, typeLabel, amountAbs, fileNames })
+        prepared.push({
+          record: r,
+          voucherNo: packed.voucherNo,
+          recordCode: packed.recordCode,
+          dateStr,
+          typeLabel,
+          amountAbs,
+          fileNames: packed.fileNames,
+          filePaths: packed.filePaths,
+        })
       }
 
-      zip.file(t('voucherIndexCsv'), '\uFEFF' + csvRows.join('\n'))
+      zip.file(t('voucherIndexCsv'), buildCsv(sheetHeaders, sheetRows))
+      const xlsxBytes = await buildSimpleXlsx(JSZip, t('accountingLedgerTitle'), sheetHeaders, sheetRows)
+      zip.file(t('voucherIndexXlsx'), xlsxBytes)
 
       // —— PDF: formal accounting pack ——
       const { doc, autoTable } = await createPdfDoc('portrait')
@@ -1212,7 +1170,7 @@ export default function ReportClient({ categories, users, pools, locale }: Props
       if (fontBase64) doc.setFont('NotoSansSC', 'normal')
       doc.setFontSize(9)
       doc.setTextColor(muted[0], muted[1], muted[2])
-      ;[t('packContentPdf'), t('packContentVouchers'), t('packContentCsv')].forEach((lineText) => {
+      ;[t('packContentPdf'), t('packContentVouchers'), t('packContentCsv'), t('packContentXlsx')].forEach((lineText) => {
         const wrapped = doc.splitTextToSize(`• ${lineText}`, pageW - mx * 2)
         doc.text(wrapped, mx, y)
         y += wrapped.length * 5 + 2
@@ -1268,6 +1226,7 @@ export default function ReportClient({ categories, users, pools, locale }: Props
 
       const ledgerHeadMeta = [
         { id: '_voucherNo', label: t('voucherNo'), locked: true },
+        { id: '_recordCode', label: t('recordCode'), locked: true },
         { id: 'date', label: t('date') },
         { id: 'type', label: t('type') },
         { id: 'category', label: t('mainCategory') },
@@ -1290,6 +1249,7 @@ export default function ReportClient({ categories, users, pools, locale }: Props
         const r = row.record
         const map: Record<string, string> = {
           _voucherNo: row.voucherNo,
+          _recordCode: row.recordCode,
           date: row.dateStr,
           type: row.typeLabel,
           category: r.category?.name || '-',
@@ -1300,7 +1260,7 @@ export default function ReportClient({ categories, users, pools, locale }: Props
           amount: formatCurrency(locale, r.amount),
           content: r.content || '-',
           note: r.note || '-',
-          _voucherFile: row.fileNames.length > 0 ? row.fileNames.join('; ') : t('noVoucher'),
+          _voucherFile: row.filePaths.length > 0 ? row.filePaths.join('; ') : t('noVoucher'),
         }
         return ledgerVisible.map((c) => map[c.id])
       })
@@ -1347,14 +1307,128 @@ export default function ReportClient({ categories, users, pools, locale }: Props
       zip.file(pdfName, doc.output('blob'))
 
       const zipContent = await zip.generateAsync({ type: 'blob' })
-      const url = window.URL.createObjectURL(zipContent)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = locale === 'en' ? `Accounting_Pack_${stamp}.zip` : `會計結算包_${stamp}.zip`
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      window.URL.revokeObjectURL(url)
+      downloadBlob(
+        zipContent,
+        locale === 'en' ? `Accounting_Pack_${stamp}.zip` : `會計結算包_${stamp}.zip`
+      )
+    } catch (err) {
+      console.error(err)
+      alert(t('zipExportFailed'))
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  /** Spreadsheet + attachments only (no PDF). Same filters / column visibility as the accounting pack. */
+  const exportLedgerDataZip = async () => {
+    const t = createTranslator(exportLocale)
+    const dateLocale = exportLocale === 'en' ? 'en-HK' : 'zh-HK'
+    const locale = exportLocale
+    const exportRows = sortedRecords
+
+    if (exportRows.length === 0) {
+      alert(t('noDataToExport'))
+      return
+    }
+
+    setExporting(true)
+    try {
+      const JSZip = await loadJSZip()
+      const zip = new JSZip()
+      const voucherFolderName = t('attachmentsFolder')
+      zip.folder(voucherFolderName)
+
+      const pad = (n: number) => String(n).padStart(2, '0')
+      const stamp = ymdStamp()
+      const sheetRows: string[][] = []
+
+      const csvHeadMeta = [
+        { id: '_voucherNo', label: t('voucherNo'), locked: true },
+        { id: '_recordCode', label: t('recordCode'), locked: true },
+        { id: 'date', label: t('date') },
+        { id: 'type', label: t('type') },
+        { id: 'category', label: t('mainCategory') },
+        { id: 'category:sub', label: t('subCategory') },
+        { id: 'category:grand', label: t('grandCategory') },
+        { id: 'pool', label: t('pool') },
+        { id: 'role', label: t('role') },
+        { id: 'amount', label: t('amount') },
+        { id: 'content', label: t('content') },
+        { id: 'note', label: t('note') },
+        { id: 'status', label: t('status') },
+        { id: 'recordIdShort', label: t('recordId'), locked: true },
+        { id: '_voucherFile', label: t('voucherFile'), locked: true },
+      ]
+      const csvVisible = csvHeadMeta.filter((c) => {
+        if (c.locked) return true
+        if (c.id.startsWith('category')) return showCol('category')
+        return showCol(c.id)
+      })
+      const sheetHeaders = csvVisible.map((c) => c.label)
+      const buildSheetRow = (values: Record<string, string>) =>
+        csvVisible.map((c) => values[c.id] ?? '-')
+
+      for (let i = 0; i < exportRows.length; i++) {
+        const r = exportRows[i]
+        const dateObj = new Date(r.date)
+        const dateStr = dateObj.toLocaleDateString(dateLocale)
+        const isoDay = `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}`
+        const typeLabel = r.type === 'INCOME' ? t('income') : t('expense')
+        const typeCode = r.type === 'INCOME' ? 'IN' : 'EX'
+        const amountAbs = Math.abs(Number(r.amount) || 0)
+        const catLeaf = r.thirdCategory?.name || r.subCategory?.name || r.category?.name || 'na'
+        const urls = collectAttachmentUrls(r)
+        const packed = packRecordAttachments({
+          zip,
+          attachmentsFolder: voucherFolderName,
+          recordIndex: i + 1,
+          recordId: String(r.id),
+          urls,
+          hint: {
+            dateIso: isoDay,
+            typeCode,
+            categoryPart: catLeaf,
+            amountAbs,
+          },
+        })
+
+        const baseValues: Record<string, string> = {
+          _voucherNo: packed.voucherNo,
+          _recordCode: packed.recordCode,
+          date: dateStr,
+          type: typeLabel,
+          category: r.category?.name || '-',
+          'category:sub': r.subCategory?.name || '-',
+          'category:grand': r.thirdCategory?.name || '-',
+          pool: r.pool?.name || '-',
+          role: r.user?.roleName || '-',
+          amount: amountAbs.toFixed(2),
+          content: r.content || '-',
+          note: r.note || '-',
+          status: recordStatusLabel(t, r.status),
+          recordIdShort: r.id,
+        }
+
+        if (packed.filePaths.length === 0) {
+          sheetRows.push(buildSheetRow({ ...baseValues, _voucherFile: t('noVoucher') }))
+        } else {
+          packed.filePaths.forEach((path) => {
+            sheetRows.push(buildSheetRow({ ...baseValues, _voucherFile: path }))
+          })
+        }
+      }
+
+      zip.file(t('voucherIndexCsv'), buildCsv(sheetHeaders, sheetRows))
+      zip.file(
+        t('voucherIndexXlsx'),
+        await buildSimpleXlsx(JSZip, t('accountingLedgerTitle'), sheetHeaders, sheetRows)
+      )
+
+      const zipContent = await zip.generateAsync({ type: 'blob' })
+      downloadBlob(
+        zipContent,
+        locale === 'en' ? `Ledger_Export_${stamp}.zip` : `公帳匯出_${stamp}.zip`
+      )
     } catch (err) {
       console.error(err)
       alert(t('zipExportFailed'))
@@ -1753,6 +1827,13 @@ export default function ReportClient({ categories, users, pools, locale }: Props
                 className="px-5 py-2.5 bg-[#5856D6] text-white rounded-xl text-sm font-semibold hover:bg-[#4B49B8] transition-colors shadow-sm disabled:opacity-50"
               >
                 {exporting ? t('exporting') : t('exportAccountingZip')}
+              </button>
+              <button
+                onClick={exportLedgerDataZip}
+                disabled={loading || exporting || records.length === 0}
+                className="px-5 py-2.5 bg-[#AF52DE] text-white rounded-xl text-sm font-semibold hover:bg-[#9A45C7] transition-colors shadow-sm disabled:opacity-50"
+              >
+                {exporting ? t('exporting') : t('exportLedgerDataZip')}
               </button>
             </>
           )}

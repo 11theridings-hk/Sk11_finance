@@ -2,10 +2,18 @@
 
 import Link from 'next/link'
 import React, { useEffect, useState } from 'react'
-import { loadClientPdfLibs } from '@/lib/client-pdf'
+import { loadClientPdfLibs, loadJSZip } from '@/lib/client-pdf'
 import { createPrivateRecord, updatePrivateLedgerVisibility } from '../actions/private-record'
 import { createTranslator, formatCurrency, type Locale } from '@/lib/i18n'
 import { compressImage, MAX_PDF_PAGES, prepareAttachments, type ClientAttachment } from '@/lib/image'
+import {
+  buildCsv,
+  buildSimpleXlsx,
+  collectAttachmentUrls,
+  downloadBlob,
+  packRecordAttachments,
+  ymdStamp,
+} from '@/lib/ledgerExportPack'
 import OcrNoteButton, { type OcrResolvedPayload } from '@/components/OcrNoteButton'
 import PrivateRecordDetailModal from '../PrivateRecordDetailModal'
 
@@ -17,6 +25,7 @@ type PrivateRecordItem = {
   content?: string | null
   note?: string | null
   customCategory?: string | null
+  attachmentUrl?: string | null
   category?: { name: string } | null
   subCategory?: { name: string } | null
   thirdCategory?: { name: string } | null
@@ -66,6 +75,7 @@ export default function PrivateLedgerClient({
   const [currentVisibility, setCurrentVisibility] = useState<'PRIVATE' | 'PUBLIC'>(visibility)
   const [isSavingVisibility, setIsSavingVisibility] = useState(false)
   const [fontBase64, setFontBase64] = useState<string | null>(null)
+  const [exportingZip, setExportingZip] = useState(false)
 
   useEffect(() => {
     const loadFont = async () => {
@@ -263,6 +273,111 @@ export default function PrivateLedgerClient({
     doc.save(locale === 'en' ? 'private-ledger.pdf' : '私帳報表.pdf')
   }
 
+  const exportPrivateLedgerZip = async () => {
+    if (initialRecords.length === 0) {
+      alert(t('noDataToExport'))
+      return
+    }
+
+    setExportingZip(true)
+    try {
+      const JSZip = await loadJSZip()
+      const zip = new JSZip()
+      const attachmentsFolder = t('attachmentsFolder')
+      zip.folder(attachmentsFolder)
+
+      const dateLocale = locale === 'en' ? 'en-HK' : 'zh-HK'
+      const pad = (n: number) => String(n).padStart(2, '0')
+      const stamp = ymdStamp()
+      const sheetRows: string[][] = []
+      const headers = [
+        t('voucherNo'),
+        t('recordCode'),
+        t('date'),
+        t('type'),
+        t('category'),
+        t('amount'),
+        t('content'),
+        t('note'),
+        t('recordId'),
+        t('voucherFile'),
+      ]
+
+      // Stable export order: oldest first so voucher numbers stay readable chronologically
+      const exportRows = [...initialRecords].sort(
+        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+      )
+
+      for (let i = 0; i < exportRows.length; i++) {
+        const item = exportRows[i]
+        const dateObj = new Date(item.date)
+        const dateStr = dateObj.toLocaleDateString(dateLocale)
+        const isoDay = `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}`
+        const typeLabel = item.type === 'INCOME' ? t('income') : t('expense')
+        const typeCode = item.type === 'INCOME' ? 'IN' : 'EX'
+        const amountAbs = Math.abs(Number(item.amount) || 0)
+        const categoryLabel =
+          item.customCategory?.trim() ||
+          [item.category?.name, item.subCategory?.name, item.thirdCategory?.name].filter(Boolean).join(' / ') ||
+          t('uncategorized')
+        const urls = collectAttachmentUrls(item)
+        const packed = packRecordAttachments({
+          zip,
+          attachmentsFolder,
+          recordIndex: i + 1,
+          recordId: item.id,
+          urls,
+          hint: {
+            dateIso: isoDay,
+            typeCode,
+            categoryPart: categoryLabel,
+            amountAbs,
+          },
+        })
+
+        const base = [
+          packed.voucherNo,
+          packed.recordCode,
+          dateStr,
+          typeLabel,
+          categoryLabel,
+          amountAbs.toFixed(2),
+          item.content || '-',
+          item.note || '-',
+          item.id,
+        ]
+
+        if (packed.filePaths.length === 0) {
+          sheetRows.push([...base, t('noVoucher')])
+        } else {
+          packed.filePaths.forEach((path) => {
+            sheetRows.push([...base, path])
+          })
+        }
+      }
+
+      zip.file(t('voucherIndexCsv'), buildCsv(headers, sheetRows))
+      zip.file(
+        t('voucherIndexXlsx'),
+        await buildSimpleXlsx(JSZip, t('privateLedgerPage'), headers, sheetRows)
+      )
+
+      const zipContent = await zip.generateAsync({ type: 'blob' })
+      const ownerPart = owner.roleName.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 24) || 'private'
+      downloadBlob(
+        zipContent,
+        locale === 'en'
+          ? `Private_Ledger_${ownerPart}_${stamp}.zip`
+          : `私帳匯出_${ownerPart}_${stamp}.zip`
+      )
+    } catch (error) {
+      console.error(error)
+      alert(t('privateLedgerZipFailed'))
+    } finally {
+      setExportingZip(false)
+    }
+  }
+
   const inputClass = 'w-full rounded-xl border-transparent bg-white p-3 text-gray-900 shadow-sm outline-none transition-all placeholder-gray-400 focus:border-[#007AFF] focus:bg-white focus:ring-2 focus:ring-[#007AFF]/30'
 
   return (
@@ -274,8 +389,19 @@ export default function PrivateLedgerClient({
             <p className="mt-2 text-sm text-gray-500">{t('privateLedgerPageHint')}</p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
-            <button onClick={exportPrivateLedgerPdf} className="rounded-xl bg-[#007AFF] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#0066CC]">
+            <button
+              onClick={exportPrivateLedgerPdf}
+              disabled={exportingZip || initialRecords.length === 0}
+              className="rounded-xl bg-[#007AFF] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#0066CC] disabled:opacity-50"
+            >
               {t('exportPrivateLedgerPdf')}
+            </button>
+            <button
+              onClick={exportPrivateLedgerZip}
+              disabled={exportingZip || initialRecords.length === 0}
+              className="rounded-xl bg-[#5856D6] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#4B49B8] disabled:opacity-50"
+            >
+              {exportingZip ? t('exporting') : t('exportPrivateLedgerZip')}
             </button>
           </div>
         </div>
