@@ -26,8 +26,13 @@ export type PreparedLedgerAttachment = {
   filePaths: string[]
 }
 
+/** Neutralize leading spreadsheet formula markers (CSV injection). */
 export function csvEscape(value: string) {
-  const s = String(value ?? '')
+  let s = String(value ?? '')
+  // Excel/Sheets treat cells starting with these as formulas when opening CSV.
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`
+  }
   if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`
   return s
 }
@@ -43,12 +48,41 @@ export function buildCsv(headers: string[], rows: string[][]) {
 export function safeFilePart(value: string, max = 36) {
   return (
     String(value || '-')
+      .replace(/\.\./g, '_')
       .replace(/[\\/:*?"<>|\r\n\t]+/g, '_')
       .replace(/\s+/g, '_')
       .replace(/_+/g, '_')
       .replace(/^_|_$/g, '')
       .slice(0, max) || 'na'
   )
+}
+
+const SAFE_ATTACHMENT_EXTS = new Set([
+  'bin',
+  'bmp',
+  'gif',
+  'heic',
+  'heif',
+  'ico',
+  'jpg',
+  'jpeg',
+  'pdf',
+  'png',
+  'svg',
+  'tif',
+  'tiff',
+  'webp',
+])
+
+/** Alphanumeric-only extension for ZIP entry names (blocks path traversal via MIME subtype). */
+export function safeAttachmentExt(raw: string) {
+  let ext = String(raw || 'bin')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 8)
+  if (ext === 'jpeg') ext = 'jpg'
+  if (!ext || !SAFE_ATTACHMENT_EXTS.has(ext)) return 'bin'
+  return ext === 'jpeg' ? 'jpg' : ext
 }
 
 export function padVoucherNo(index: number) {
@@ -71,11 +105,10 @@ export function recordExportCode(voucherNo: string, recordId: string) {
 export function extFromDataUrl(dataUrl: string) {
   const mimeMatch = String(dataUrl).match(/^data:([^;,]+)(?:;[^;,]*)*;base64,/i)
   const mimeType = mimeMatch ? mimeMatch[1].toLowerCase() : 'application/octet-stream'
-  let ext = mimeType.split('/').pop() || 'bin'
-  if (ext === 'jpeg') ext = 'jpg'
-  if (ext === 'x-icon') ext = 'ico'
-  if (mimeType.includes('pdf')) ext = 'pdf'
-  return ext
+  if (mimeType.includes('pdf')) return 'pdf'
+  if (mimeType === 'image/x-icon' || mimeType === 'image/vnd.microsoft.icon') return 'ico'
+  const subtype = mimeType.split('/').pop() || 'bin'
+  return safeAttachmentExt(subtype === 'x-icon' ? 'ico' : subtype)
 }
 
 export function dataUrlToUint8(dataUrl: string): Uint8Array | null {
@@ -243,17 +276,18 @@ export function packRecordAttachments(opts: {
   const recordFolder = opts.zip.folder(folderRelative)
 
   opts.urls.forEach((dataUrl, k) => {
-    const ext = extFromDataUrl(dataUrl)
+    const ext = safeAttachmentExt(extFromDataUrl(dataUrl))
     const suffix = opts.urls.length > 1 ? `_${k + 1}` : ''
     const parts = [
-      recordCode + suffix,
-      opts.hint?.dateIso,
-      opts.hint?.typeCode,
+      safeFilePart(recordCode + suffix, 48),
+      opts.hint?.dateIso ? safeFilePart(opts.hint.dateIso, 16) : undefined,
+      opts.hint?.typeCode ? safeFilePart(opts.hint.typeCode, 8) : undefined,
       opts.hint?.categoryPart ? safeFilePart(opts.hint.categoryPart, 24) : undefined,
-      opts.hint?.amountAbs != null ? opts.hint.amountAbs.toFixed(2) : undefined,
+      opts.hint?.amountAbs != null ? safeFilePart(opts.hint.amountAbs.toFixed(2), 16) : undefined,
     ].filter(Boolean)
     const fileName = `${parts.join('_')}.${ext}`
     fileNames.push(fileName)
+    // Always join under the record folder; never accept absolute / parent segments from inputs
     filePaths.push(`${folderRelative}/${fileName}`)
 
     if (recordFolder && dataUrl.startsWith('data:')) {
